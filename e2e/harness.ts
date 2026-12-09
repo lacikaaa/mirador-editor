@@ -1,0 +1,219 @@
+/**
+ * A stand-in for Mirador around the view, to run it in a browser: the page gets a `window.mirador` whose operations,
+ * files and storage go to this server, which runs the plugin's real host code on a file in a temp workspace.
+ * `bun e2e/harness.ts` serves a sample file on http://127.0.0.1:4811.
+ */
+import { mkdtemp, mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { dirname, join, normalize, relative } from "node:path";
+import type { TextDocument } from "../core/document.ts";
+import type { AppAuthor, AppChange, AppDocumentState } from "../host/api.ts";
+import host from "../host/host.ts";
+
+export interface Harness {
+  url: string;
+  folder: string;
+  /** Absolute path of the open file. */
+  file: string;
+  /** The file's bytes as text, exactly (CRLF and BOM kept). */
+  raw(): Promise<string>;
+  /** The file's text with CRLF as LF and no BOM. */
+  text(): Promise<string>;
+  /** Writes the file as an editor outside Mirador would, and publishes the state with author "outside". */
+  outsideEdit(raw: string): Promise<void>;
+  /** Shows (or, with null, clears) the problem state: the file stopped parsing. */
+  setProblem(message: string | null): void;
+  /** Applies an operation as the agent would. */
+  agentApply(operation: unknown): Promise<void>;
+  /** The operations the view sent through `mirador.apply`, in order. */
+  ops(): unknown[];
+  /** The texts the view sent through `mirador.prompt`. */
+  prompts(): string[];
+  stop(): Promise<void>;
+}
+
+const BRIDGE = `
+(() => {
+  const listeners = new Set();
+  const fileListeners = new Set();
+  const gitListeners = new Set();
+  let latest;
+  const items = new Map();
+  const storage = {
+    get length() { return items.size; },
+    key: (i) => [...items.keys()][i] ?? null,
+    getItem: (k) => items.has(k) ? items.get(k) : null,
+    setItem: (k, v) => { items.set(k, String(v)); },
+    removeItem: (k) => { items.delete(k); },
+    clear: () => items.clear(),
+  };
+  const emit = (state) => {
+    const filesChanged = latest !== undefined && latest.filesChange !== state.filesChange;
+    latest = state;
+    listeners.forEach((l) => l(state));
+    if (filesChanged) fileListeners.forEach((l) => l());
+  };
+  const answered = (r) => r.ok ? r : r.text().then((message) => Promise.reject(new Error(message)));
+  const poll = async () => {
+    let seen = -1;
+    for (;;) {
+      const response = await fetch("/state?after=" + seen).catch(() => null);
+      if (!response) { await new Promise((r) => setTimeout(r, 300)); continue; }
+      const { version, state } = await response.json();
+      seen = version;
+      emit(state);
+    }
+  };
+  window.mirador = {
+    onState(listener) { listeners.add(listener); if (latest) listener(latest); return () => listeners.delete(listener); },
+    apply(op) { fetch("/apply", { method: "POST", body: JSON.stringify({ op, author: { kind: "you" } }) }); },
+    prompt(text) { return fetch("/prompt", { method: "POST", body: JSON.stringify({ text }) }).then(() => undefined); },
+    readFile(path) { return fetch("/file?path=" + encodeURIComponent(path)).then((r) => r.ok ? r.blob() : Promise.reject(new Error(path + " not found"))); },
+    mediaUrl(path) { return Promise.resolve("/file?path=" + encodeURIComponent(path)); },
+    listFiles() { return fetch("/files").then(answered).then((r) => r.json()); },
+    open(file) { return fetch("/open?file=" + encodeURIComponent(file), { method: "POST" }).then(answered).then(() => undefined); },
+    onFiles(listener) { fileListeners.add(listener); return () => fileListeners.delete(listener); },
+    onGitChange(listener) { gitListeners.add(listener); return () => gitListeners.delete(listener); },
+    gitRefs() { return Promise.resolve(null); },
+    readFileAt() { return Promise.resolve(null); },
+    changedSince() { return Promise.resolve([]); },
+    run() {},
+    stopTask() {},
+    storage,
+  };
+  poll();
+})();`;
+
+/** Starts the harness on a file called `name` holding `content` (raw bytes as text) in a fresh workspace. */
+export async function startHarness(name: string, content: string, { port = 0 }: { port?: number } = {}): Promise<Harness> {
+  const folder = await mkdtemp(join(tmpdir(), "editor-harness-"));
+  let file = join(folder, name);
+  await mkdir(dirname(file), { recursive: true });
+  await writeFile(file, content);
+
+  let document: TextDocument = host.parse(content);
+  let lastChange: AppChange | null = null;
+  let problem: string | null = null;
+  let documentId = 1;
+  let filesChange = 0;
+  let version = 0;
+  let seq = 0;
+  let waiting: (() => void)[] = [];
+  const ops: unknown[] = [];
+  const prompts: string[] = [];
+  const view = await readFile(join(import.meta.dir, "..", "dist", "view.js"), "utf8");
+
+  const state = (): AppDocumentState<TextDocument> => ({
+    documentId: String(documentId),
+    workspaceId: "test",
+    app: "editor",
+    file: relative(folder, file),
+    filesChange,
+    gitChange: 0,
+    document,
+    lastChange,
+    problem,
+    task: null,
+  });
+  const changed = () => {
+    version++;
+    waiting.forEach((wake) => wake());
+    waiting = [];
+  };
+  const apply = async (operation: unknown, author: AppAuthor) => {
+    const applied = host.apply(document, operation, author);
+    document = applied.document;
+    lastChange = { seq: ++seq, author, summary: applied.summary, touched: applied.touched ?? [], at: Date.now() };
+    await writeFile(file, host.serialize(document));
+    changed();
+  };
+
+  const server = Bun.serve({
+    port,
+    hostname: "127.0.0.1",
+    idleTimeout: 0,
+    async fetch(request): Promise<Response> {
+      const url = new URL(request.url);
+      if (url.pathname === "/") return new Response(`<!doctype html><meta charset="utf-8"><script>${BRIDGE}</script><script type="module" src="/view.js"></script>`, { headers: { "content-type": "text/html" } });
+      if (url.pathname === "/view.js") return new Response(view, { headers: { "content-type": "text/javascript" } });
+      if (url.pathname === "/state") {
+        const after = Number(url.searchParams.get("after"));
+        if (after >= version) await new Promise<void>((wake) => waiting.push(wake));
+        return Response.json({ version, state: state() });
+      }
+      if (url.pathname === "/apply") {
+        const { op, author } = (await request.json()) as { op: unknown; author: AppAuthor };
+        ops.push(op);
+        try {
+          await apply(op, author);
+          return new Response("ok");
+        } catch (error) {
+          return new Response((error as Error).message, { status: 400 });
+        }
+      }
+      if (url.pathname === "/prompt") {
+        prompts.push(((await request.json()) as { text: string }).text);
+        return new Response("ok");
+      }
+      if (url.pathname === "/file") {
+        const path = relative(folder, join(dirname(file), url.searchParams.get("path") ?? ""));
+        if (path.startsWith("..")) return new Response("outside", { status: 403 });
+        const target = Bun.file(join(folder, path));
+        return (await target.exists()) ? new Response(target) : new Response("missing", { status: 404 });
+      }
+      if (url.pathname === "/files") {
+        const files = (await readdir(folder, { recursive: true, withFileTypes: true })).filter((entry) => entry.isFile()).map((entry) => relative(folder, join(entry.parentPath, entry.name)));
+        return Response.json({ files: files.sort(), truncated: false });
+      }
+      if (url.pathname === "/open" && request.method === "POST") {
+        const path = normalize(url.searchParams.get("file") ?? "");
+        if (path.startsWith("..") || !(await Bun.file(join(folder, path)).exists())) return new Response(`${path} isn't a file of the workspace.`, { status: 400 });
+        file = join(folder, path);
+        try {
+          document = host.parse(await readFile(file, "utf8"));
+          problem = null;
+        } catch (error) {
+          return new Response((error as Error).message, { status: 400 });
+        }
+        documentId++;
+        lastChange = null;
+        filesChange++;
+        changed();
+        return new Response("ok");
+      }
+      return new Response("not found", { status: 404 });
+    },
+  });
+
+  return {
+    url: `http://127.0.0.1:${server.port}/`,
+    folder,
+    get file() {
+      return file;
+    },
+    raw: () => readFile(file, "utf8"),
+    text: async () => (await readFile(file, "utf8")).replace(/^﻿/, "").replace(/\r\n/g, "\n"),
+    async outsideEdit(raw) {
+      await writeFile(file, raw);
+      document = host.parse(raw);
+      lastChange = { seq: ++seq, author: { kind: "outside" }, summary: "Changed outside Mirador", touched: [], at: Date.now() };
+      changed();
+    },
+    setProblem(message) {
+      problem = message;
+      changed();
+    },
+    agentApply: (operation) => apply(operation, { kind: "agent", conversationId: "c", turnSeq: 1 }),
+    ops: () => ops,
+    prompts: () => prompts,
+    async stop() {
+      await server.stop(true);
+      await rm(folder, { recursive: true, force: true });
+    },
+  } as Harness;
+}
+
+if (import.meta.main) {
+  const harness = await startHarness("sample.txt", "Hello from the editor harness.\nSecond line.\n", { port: 4811 });
+  console.log(`${harness.url} on ${harness.file}`);
+}

@@ -6,7 +6,8 @@
   "scripts": {
     "build": "bun scripts/build.ts",
     "typecheck": "tsc --noEmit",
-    "test": "bun test tests"
+    "test": "bun test tests",
+    "e2e": "bun run build && bun test e2e"
   },
   "dependencies": {
     "@codemirror/autocomplete": "^6.20.4",
