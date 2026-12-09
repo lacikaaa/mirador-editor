@@ -193,14 +193,22 @@ These are the same as neo-manuscript's, so the agent's vocabulary matches across
 ## Decided (2026-12-08)
 
 - **Name**: `editor`, so the slash command is `/editor:open`.
-- **Home**: stays local until v0.1 works; then a public repo on the owner's GitHub. Listing it in Mirador's catalog comes later.
+- **Home**: github.com/lacikaaa/mirador-editor, public since 2026-12-09. Progress notes and task tracking stay local, out of the repository; this doc keeps the decisions. Listing it in Mirador's catalog (sodre90/mirador-plugins) comes later, after some use.
 - **When the file is written**: after about 1.5 s of idle, on blur, or on Ctrl/⌘+S. A whole-file rewrite on every ~350 ms batch would re-fire dev servers, test watchers and linters on half-typed code. `DocumentSync`'s send delay becomes 1.5 s, and it flushes early on blur, `pagehide`, `visibilitychange`, Ctrl/⌘+S and before `mirador.open`. The status bar shows "Unsaved" until the batch lands.
 - **Core bugs** (mode on write, disk check before apply): fixed in Mirador on `release/0.18.x` and forward-merged to main, as their own change before the plugin's first release.
 - **Size limit**: 1 MB.
 - **Long files**: `describe` lists 1,000 lines, then asks the agent to read the file. No range task (tasks take no arguments).
-- **Ask-the-agent key**: not Ctrl/⌘+K; a toolbar or selection button, and a free key chosen at milestone 3.
+- **Ask-the-agent key**: not Ctrl/⌘+K (the command palette); an "Ask agent" button and Ctrl/⌘+Shift+A, which 0.18.x doesn't claim (decided at milestone 3).
 - **Tabs**: a recent-files strip with per-file cursor and scroll; undo history is lost on a switch.
 - **Undo of the agent's changes**: left to Mirador's checkpoints and Changes view on 0.18.x. Main has host undo and redo, which would conflict with CodeMirror's local history; decide when targeting main.
+- **Storage**: every key starts with `editor:` (recent files, places, open folders, vim, the Changes ref). `mirador.storage` is shared by every editor tab of the workspace, so each write re-reads the stored list and changes only this tab's entry.
+- **Typing and repointed tabs**: when the agent repoints the tab to another file (`app_open`), typing not yet sent is dropped, not flushed, because an edit sent then would land on the new file. The file tree and recent files flush first, and open the other file only once the last edit is saved (up to 6 s, else a notice and no switch).
+- **Refused edits**: typing waits unsent while `problem` is set. An edit with no state back in 4 s is taken as refused, merged with the host's latest text from where it started and sent again. A host slower than 4 s could then apply it twice; accepted.
+- **Problem banner wording** (2026-12-09): Mirador names the problem above the view, so the banner only says "Read-only until the file reads again.", or with `fileProblem: "gone"` "Read-only until the file is back, or opened again."
+- **Change gutter cache**: baselines kept by commit and file, 16 at most; compared again on a git change only when the chosen ref names another commit or the last read failed; a failed read clears the marks and note.
+- **Bundle budget**: 1.5 MB minified (raised from 1 MB on 2026-12-09). If it is ever exceeded, the first to drop are the C++, Rust and Java grammars.
+- **CI** (GitHub Actions): typecheck, unit tests, the build with the 1.5 MB check, and e2e in Chromium and WebKit. `E2E_REQUIRE=chromium,webkit` makes a browser that doesn't launch fail instead of skipping. **Dependabot**: weekly bun updates (CodeMirror packages grouped, dev dependencies grouped) and GitHub Actions updates, plus security alerts and fixes.
+- **Releases**: a tag `vX.Y.Z` matching `version` in `plugin.json`; Mirador's *Add from git…* installs the newest such tag whose `api` it supports, and runs `plugin.json`'s `build`. No release until the owner decides; v0.1.0 first gets a smoke test on a Mirador built from `release/0.18.x` with the write fixes.
 
 ## Open questions
 
@@ -209,21 +217,3 @@ None open. (Ctrl/⌘+F, checked 2026-12-09 on a real 0.18.x host: only CodeMirro
 ## Follow-ups (later)
 
 1. **Close the last write race in Mirador.** Done: PR #144, merged 2026-12-09. Even with PR #138, `applyTo` reads the disk, applies the op, serializes, then renames. An outside edit landing in that gap (a few ms) is overwritten, and `knownHash` is then set to our text, so it is never noticed. Fix: re-hash the file just before the rename, and when it changed, take the outside edit in and apply the op again. A separate core change after #138.
-
-## Progress log
-
-- 2026-12-09: M1 (3465c35, fixes 60116b0) and M2 (1541a64) done. The minified bundle is 1,026,384 bytes (368 kB gzipped), just inside the 1 MiB budget; the largest parts are `@codemirror/view` and the C++, Rust and Java grammars, the first to drop if vim pushes it over.
-- When the agent repoints the tab to another file (`app_open`), typing not yet sent is dropped, not flushed: an edit sent then would land on the new file. The file tree and recent files flush before they call `mirador.open`.
-- M3 done: file tree, change gutter vs HEAD or a tag, "Ask agent" (button and Mod-Shift-A, a key 0.18.x doesn't claim), vim toggle, recent files with per-file cursor and scroll. Storage keys all start with `editor:`.
-- e2e harness and Chromium tests done (`bun run e2e`); WebKit skips on this machine (missing `libicu66`).
-- **Bundle over budget**: 1,166,486 bytes minified (413 kB gzipped) after M3, against the 1 MiB budget; vim, the tree and the gutter added about 144 kB. The user raised the budget to 1.5 MB.
-- View review (2026-12-09): fixed Ask agent never sending, and an old document's send timer firing after the tab moved on. Open bugs in beads: typing lost when a file opens while an edit is in flight, typing dropped when a problem arrives mid-batch, a refused edit reverted silently, storage lists overwritten across tabs, change-gutter cache.
-- Continued to 78%: the P1 sync bugs are fixed (5dbfee6). Typing waits unsent while `problem` is set; an edit with no state back in 4 s is taken as refused, merged with the host's latest text from where it started and sent again (a host slower than 4 s could then apply it twice; accepted); the file tree and recent files open another file only once the last edit is saved (6 s, else a notice). README written.
-- Smoke test on the user's Mirador (plugin API 28), 2026-12-09, plugin linked from the repo folder: `app_open` on a CRLF script, an agent `replace` (flashed, CRLF kept), the user's typing saved in batches after 1.5 s idle, two outside edits merged and flashed, Ctrl/⌘+F opens only the editor's search. As expected without PR #138, the script's mode went from 755 to 600.
-- 2026-12-09: storage lists (recent, places, open folders) are re-read before each write, so editor tabs don't overwrite each other. The change gutter keeps baselines by commit and file (16 at most), clears its note and marks when a read fails, and compares again on a git change only when the chosen ref moved or the last read failed. The e2e harness has a slow-apply hook; a test opens another file while an edit is being applied (it fails without the wait in `openFile`). WebKit e2e runs with playwright's webkit-2388 (`bun node_modules/playwright-core/cli.js install webkit`): 20 tests pass in Chromium and WebKit.
-- README screenshots come from `scripts/screenshots.ts` (the e2e harness in Chromium, light and dark).
-- e2e covers the gutter (marks against HEAD, a read again only when HEAD moves, a failed read clears the marks and is retried) and two tabs keeping each other's open folders: the harness backs `mirador.storage` with the page's `localStorage` and answers `gitRefs` and `readFileAt`. 26 tests pass in Chromium and WebKit. The read-once test only fails when both the cache and the moved-ref check are reverted; either alone keeps it.
-- 2026-12-09: checked PR #140. It fixes the deleted or moved file, but not the write race: `write()` still renames without re-hashing the target. The banner now leaves the problem's words to Mirador; `fileProblem` is typed in `host/api.ts` and covered by an e2e test.
-- PR #144 (the write race) merged 2026-12-09, after #138 and #140. A fresh clone builds with `plugin.json`'s `build`, and the tracked files hold nothing private.
-- Next: release. Push to a public GitHub repository and tag `v0.1.0` (Mirador's *Add from git…* installs the newest `vX.Y.Z` tag whose `plugin.json` `api` it supports; `version` must match the tag). Then optionally propose it to the sodre90/mirador-plugins catalog. A smoke test on a Mirador built from `release/0.18.x` with the fixes (mode kept, deleted file banner) is worth doing first.
-- Tasks and state are in beads (`bd list --tree`, epic `ed-8qp`).
