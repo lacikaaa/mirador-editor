@@ -217,4 +217,6 @@ These are the same as neo-manuscript's, so the agent's vocabulary matches across
 - M3 done: file tree, change gutter vs HEAD or a tag, "Ask agent" (button and Mod-Shift-A, a key 0.18.x doesn't claim), vim toggle, recent files with per-file cursor and scroll. Storage keys all start with `editor:`.
 - e2e harness and Chromium tests done (`bun run e2e`); WebKit skips on this machine (missing `libicu66`).
 - **Bundle over budget**: 1,166,486 bytes minified (413 kB gzipped) after M3, against the 1 MiB budget; vim, the tree and the gutter added about 144 kB. Provisionally accepted, since the view loads from the local host, not the network; the user decides whether to trim the C++, Rust and Java grammars or raise the budget.
+- View review (2026-12-09): fixed Ask agent never sending, and an old document's send timer firing after the tab moved on. Open bugs in beads: typing lost when a file opens while an edit is in flight, typing dropped when a problem arrives mid-batch, a refused edit reverted silently, storage lists overwritten across tabs, change-gutter cache.
+- Stopped at 72% of the 5-hour window, per the session rule. Next: the P1 bugs above, then M4 (README, smoke test on a real 0.18.x host, Ctrl/⌘+F check).
 - Tasks and state are in beads (`bd list --tree`, epic `ed-8qp`).
