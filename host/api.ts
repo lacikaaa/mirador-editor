@@ -35,6 +35,9 @@ export interface AppTaskState {
   endedAt: number | null;
 }
 
+/** A document's file deleted or moved outside Mirador, or one it can't read anymore (PR #140). */
+export type FileProblem = "gone" | "unreadable";
+
 /** What a view gets on every change. */
 export interface AppDocumentState<Document = unknown> {
   documentId: string;
@@ -48,8 +51,10 @@ export interface AppDocumentState<Document = unknown> {
   gitChange?: number;
   document: Document;
   lastChange: AppChange | null;
-  /** Why the file's content isn't shown: it stopped parsing after an edit made outside Mirador. */
+  /** Why the file's content isn't shown: it stopped parsing after an edit made outside Mirador, or the file can't be reached. */
   problem: string | null;
+  /** Not on released 0.18.x (sodre90/mirador PR #140): set when the problem is reaching the file, not what it holds. */
+  fileProblem?: FileProblem;
   task: AppTaskState | null;
 }
 

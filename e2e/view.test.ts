@@ -134,7 +134,7 @@ for (const setup of browsers) {
       const { harness, page } = await session();
       harness.setProblem("bad syntax");
       await page.locator(".banner").waitFor({ state: "visible", timeout: 5000 });
-      await expect(page.locator(".banner").textContent()).resolves.toContain("bad syntax");
+      await expect(page.locator(".banner").textContent()).resolves.toBe("Read-only until the file reads again.");
       await expect(page.locator(".cm-content").getAttribute("contenteditable")).resolves.toBe("false");
       await page.locator(".cm-content").click();
       await page.keyboard.type("blocked", { delay: 10 });
@@ -149,6 +149,16 @@ for (const setup of browsers) {
       await page.keyboard.type("!", { delay: 20 });
       await page.keyboard.press(`${setup.mod}+s`);
       expect(await until(async () => (await harness.text()).startsWith("alpha line!"))).toBe(true);
+    }, 30_000);
+
+    test("a file gone outside Mirador (PR #140's fileProblem) says how editing comes back", async () => {
+      const { harness, page } = await session();
+      harness.setProblem("notes.txt was deleted or moved outside Mirador.", "gone");
+      await page.locator(".banner").waitFor({ state: "visible", timeout: 5000 });
+      await expect(page.locator(".banner").textContent()).resolves.toBe("Read-only until the file is back, or opened again.");
+      await expect(page.locator(".cm-content").getAttribute("contenteditable")).resolves.toBe("false");
+      harness.setProblem(null);
+      await page.locator(".banner").waitFor({ state: "hidden", timeout: 5000 });
     }, 30_000);
 
     test("typing pending when a problem arrives waits, and goes out once the problem clears", async () => {

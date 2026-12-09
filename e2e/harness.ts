@@ -24,7 +24,7 @@ export interface Harness {
   /** Writes another file of the workspace and tells the view the files changed. */
   addFile(path: string, content: string): Promise<void>;
   /** Shows (or, with null, clears) the problem state: the file stopped parsing. */
-  setProblem(message: string | null): void;
+  setProblem(message: string | null, fileProblem?: "gone" | "unreadable"): void;
   /** What gitRefs and readFileAt answer: the refs (null: no repository) and, by commit, the files' text by path from the workspace. */
   setGit(refs: { head: string | null; tags: { name: string; commit: string; date: string }[] } | null, files: Record<string, Record<string, string>>): void;
   /** Makes readFileAt at this commit fail (a server error); null stops failing. */
@@ -114,6 +114,7 @@ export async function startHarness(name: string, content: string, { port = 0 }: 
   let document: TextDocument = host.parse(content);
   let lastChange: AppChange | null = null;
   let problem: string | null = null;
+  let fileProblem: "gone" | "unreadable" | undefined;
   let documentId = 1;
   let filesChange = 0;
   let gitChange = 0;
@@ -140,6 +141,7 @@ export async function startHarness(name: string, content: string, { port = 0 }: 
     document,
     lastChange,
     problem,
+    ...(fileProblem ? { fileProblem } : {}),
     task: null,
   });
   const changed = () => {
@@ -255,8 +257,9 @@ export async function startHarness(name: string, content: string, { port = 0 }: 
       changed();
     },
     readsAt: () => reads,
-    setProblem(message) {
+    setProblem(message, kind) {
       problem = message;
+      fileProblem = message === null ? undefined : kind;
       changed();
     },
     agentApply: (operation) => apply(operation, { kind: "agent", conversationId: "c", turnSeq: 1 }),

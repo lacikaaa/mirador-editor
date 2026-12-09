@@ -63,6 +63,7 @@ let sync: DocumentSync | null = null;
 let documentId: string | null = null;
 let currentFile: string | null = null;
 let problem: string | null = null;
+let fileGone = false;
 let notice: string | null = null;
 let noticeTimer: ReturnType<typeof setTimeout> | null = null;
 let savedTimer: ReturnType<typeof setTimeout> | null = null;
@@ -128,7 +129,8 @@ export function flushNow() {
 }
 
 function renderBanner() {
-  const text = problem !== null ? `This file can't be read as it is now: ${problem}. The editor is read-only until it reads again.` : notice;
+  // Mirador says what is wrong above the view; this only says what it means for editing.
+  const text = problem === null ? notice : fileGone ? "Read-only until the file is back, or opened again." : "Read-only until the file reads again.";
   banner.hidden = text === null;
   banner.textContent = text ?? "";
 }
@@ -280,6 +282,7 @@ function build(state: AppDocumentState<TextDocument>) {
 }
 
 mirador.onState((state) => {
+  fileGone = state.fileProblem === "gone";
   showProblem(state.problem);
   if (!editor || !sync || state.documentId !== documentId) build(state);
   else if (state.problem === null) {
