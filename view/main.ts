@@ -149,11 +149,18 @@ function showProblem(message: string | null) {
   problem = message;
   renderBanner();
   editor?.setReadOnly(message !== null);
+  // Paused at once; resumed only after the state that cleared the problem is merged (see onState).
+  if (message !== null) sync?.setPaused(true);
 }
 
 async function openFile(path: string) {
   if (path === currentFile) return;
   flushNow();
+  // An edit still on its way would land on the next file, and typing after it would be lost: wait for the host first.
+  if (sync && problem === null && !(await sync.whenSettled(6000))) {
+    showNotice(`Your last edit isn't saved yet, so ${path} didn't open. Try again in a moment.`);
+    return;
+  }
   try {
     await mirador.open(path);
     showNotice(null);
@@ -243,9 +250,8 @@ function build(state: AppDocumentState<TextDocument>) {
       cursorLabel.textContent = `Ln ${line}, Col ${column}`;
     },
   });
-  const documentSync = new DocumentSync(created.view, (operation) => {
-    if (problem === null) mirador.apply(operation);
-  }, state.document.text);
+  const documentSync = new DocumentSync(created.view, (operation) => mirador.apply(operation), state.document.text);
+  documentSync.setPaused(state.problem !== null);
   documentSync.onRemote = (ranges, author) => {
     if (author?.kind === "agent" || author?.kind === "outside") created.flash(ranges);
     changes.changed();
@@ -274,7 +280,11 @@ function build(state: AppDocumentState<TextDocument>) {
 mirador.onState((state) => {
   showProblem(state.problem);
   if (!editor || !sync || state.documentId !== documentId) build(state);
-  else if (state.problem === null) sync.received(state);
+  else if (state.problem === null) {
+    sync.received(state);
+    sync.setPaused(false);
+    if (sync.pending) sync.flush();
+  }
   showProblem(state.problem);
   showDocument(state);
 });

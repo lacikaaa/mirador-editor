@@ -26,9 +26,11 @@ const changeSetBetween = (before: string, after: string) =>
  */
 export class DocumentSync {
   private shadow: string;
-  private inFlight: { target: string; timer: ReturnType<typeof setTimeout> } | null = null;
+  private inFlight: { base: string; target: string; timer: ReturnType<typeof setTimeout> } | null = null;
   private sendTimer: ReturnType<typeof setTimeout> | null = null;
   private disposed = false;
+  /** While the host can't read the file it refuses every edit, so typing waits in the editor, unsent. */
+  private paused = false;
   private latest: AppDocumentState<TextDocument> | null = null;
   onRemote: (ranges: { from: number; to: number }[], author: AppAuthor | null) => void = () => {};
   /** Called whenever the editor and the host come to hold the same text. */
@@ -58,7 +60,21 @@ export class DocumentSync {
     }, SEND_AFTER_MS);
   }
 
-  /** Sends what the user typed now, as before a build. */
+  /** Holds the user's typing back while the host would refuse it; it goes out once the host can take it again. */
+  setPaused(paused: boolean) {
+    this.paused = paused;
+  }
+
+  /** Waits until the host holds what the user typed; false when it doesn't within the time given. */
+  async whenSettled(withinMs: number): Promise<boolean> {
+    const until = Date.now() + withinMs;
+    while (!this.settled) {
+      if (Date.now() >= until) return false;
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+    return true;
+  }
+
   /** Stops its timers for good, so an edit for a document no longer shown is never sent. */
   dispose() {
     if (this.sendTimer) clearTimeout(this.sendTimer);
@@ -68,6 +84,7 @@ export class DocumentSync {
     this.disposed = true;
   }
 
+  /** Sends what the user typed now, as before another file opens. */
   flush() {
     if (this.sendTimer) clearTimeout(this.sendTimer);
     this.sendTimer = null;
@@ -75,7 +92,7 @@ export class DocumentSync {
   }
 
   private send() {
-    if (this.disposed || this.inFlight) return;
+    if (this.disposed || this.paused || this.inFlight) return;
     const text = this.view.state.doc.toString();
     if (text === this.shadow) {
       this.onSettled();
@@ -92,10 +109,7 @@ export class DocumentSync {
     }));
     this.apply({ op: "edit", changes });
     this.shadow = text;
-    this.inFlight = { target: text, timer: setTimeout(() => {
-        this.onUnanswered();
-        this.answered();
-      }, ANSWER_WITHIN_MS) };
+    this.inFlight = { base, target: text, timer: setTimeout(() => this.unanswered(), ANSWER_WITHIN_MS) };
   }
 
   /** A new state from the host. */
@@ -107,6 +121,19 @@ export class DocumentSync {
       return;
     }
     this.merge(state);
+  }
+
+  /**
+   * No state showed the edit in flight landing in time: the host refused it (its text moved under it) or it is slow.
+   * Unless the latest state holds it after all, the edit is taken as not applied: the editor keeps the user's text,
+   * the host's latest text is merged in around it from where the edit started, and the difference goes out again.
+   */
+  private unanswered() {
+    const sent = this.inFlight;
+    if (!sent) return;
+    this.onUnanswered();
+    if (this.latest?.document.text !== sent.target) this.shadow = sent.base;
+    this.answered();
   }
 
   /** The edit in flight landed, or failed, or its state came merged with another one: catch up with the latest state. */

@@ -151,6 +151,32 @@ for (const setup of browsers) {
       expect(await until(async () => (await harness.text()).startsWith("alpha line!"))).toBe(true);
     }, 30_000);
 
+    test("typing pending when a problem arrives waits, and goes out once the problem clears", async () => {
+      const { harness, page } = await session();
+      await endOfFirstLine(page);
+      await page.keyboard.type(" kept", { delay: 20 });
+      harness.setProblem("bad syntax");
+      await page.locator(".banner").waitFor({ state: "visible", timeout: 5000 });
+      await Bun.sleep(2000);
+      expect(harness.ops()).toHaveLength(0);
+      harness.setProblem(null);
+      await page.locator(".banner").waitFor({ state: "hidden", timeout: 5000 });
+      expect(await until(async () => (await harness.text()).startsWith("alpha line kept"), 5000)).toBe(true);
+      await expect(page.locator(".cm-content").innerText()).resolves.toContain("alpha line kept");
+    }, 30_000);
+
+    test("Ask agent sends the question with the lines it is about", async () => {
+      const { harness, page } = await session();
+      await endOfFirstLine(page);
+      await page.locator("button", { hasText: "Ask agent" }).click();
+      await page.locator(".ask-input").fill("what does this do?");
+      await page.locator(".ask-input").press("Enter");
+      expect(await until(() => harness.prompts().length === 1, 3000)).toBe(true);
+      const [prompt] = harness.prompts();
+      expect(prompt).toContain("line 1");
+      expect(prompt).toContain("what does this do?");
+    }, 30_000);
+
     test("the color scheme changes the editor background", async () => {
       const { page } = await session();
       const background = () => page.locator(".cm-editor").evaluate((node) => getComputedStyle(node).backgroundColor);
