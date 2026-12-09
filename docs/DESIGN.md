@@ -1,6 +1,6 @@
 # Mirador Editor: design
 
-Status: draft, not implemented yet. Written 2026-12-08 after a spike in the Mirador repo; checked against `release/0.18.x` the same day, and corrected.
+Status: implemented as v0.1.0 (2026-12-09). Written 2026-12-08 after a spike in the Mirador repo; checked against `release/0.18.x` the same day, and corrected.
 
 ## Goal
 
@@ -55,7 +55,7 @@ These bugs affect neo-manuscript and media too, but a code editor hits them cons
 2. **Check the disk before applying.** In `applyTo`, when the file's hash on disk differs from `knownHash`, run `readOutsideEdit` first, then apply the operation to the fresh document. Its anchors (`expect`, `prefix`, `suffix`) put the edit in the right place, or it fails loudly.
 3. **Don't recreate a deleted file.** When the file is gone, `readOutsideEdit` and `takeOutsideEdit` set `problem` ("was deleted or moved outside Mirador") and publish, so ops are refused; the problem clears when the file comes back. Decided 2026-12-08: added to PR #138.
 
-Fixed on branch `fix-app-file-writes` (worktree `~/projects/mirador-app-writes`, off `release/0.18.x`), PR #138 on sodre90/mirador, open. Its 102 tests in `tests/app-documents.test.ts` pass. Mirador releases without the fix still drop the exec bit, so the README says so for those versions.
+All merged into `release/0.18.x` on sodre90/mirador after v0.18.0: PR #138 (fixes 1 and 2), PR #140 (fix 3, with `fileProblem`) and PR #144 (the write race below). Mirador 0.18.0 and earlier still drop the exec bit, recreate a deleted file and can overwrite a save that lands during a write, so the README says so.
 
 ## Entry points
 
@@ -208,7 +208,7 @@ None open. (Ctrl/⌘+F, checked 2026-12-09 on a real 0.18.x host: only CodeMirro
 
 ## Follow-ups (later)
 
-1. **Close the last write race in Mirador.** Even with PR #138, `applyTo` reads the disk, applies the op, serializes, then renames. An outside edit landing in that gap (a few ms) is overwritten, and `knownHash` is then set to our text, so it is never noticed. Fix: re-hash the file just before the rename, and when it changed, take the outside edit in and apply the op again. A separate core change after #138.
+1. **Close the last write race in Mirador.** Done: PR #144, merged 2026-12-09. Even with PR #138, `applyTo` reads the disk, applies the op, serializes, then renames. An outside edit landing in that gap (a few ms) is overwritten, and `knownHash` is then set to our text, so it is never noticed. Fix: re-hash the file just before the rename, and when it changed, take the outside edit in and apply the op again. A separate core change after #138.
 
 ## Progress log
 
@@ -224,5 +224,6 @@ None open. (Ctrl/⌘+F, checked 2026-12-09 on a real 0.18.x host: only CodeMirro
 - README screenshots come from `scripts/screenshots.ts` (the e2e harness in Chromium, light and dark).
 - e2e covers the gutter (marks against HEAD, a read again only when HEAD moves, a failed read clears the marks and is retried) and two tabs keeping each other's open folders: the harness backs `mirador.storage` with the page's `localStorage` and answers `gitRefs` and `readFileAt`. 26 tests pass in Chromium and WebKit. The read-once test only fails when both the cache and the moved-ref check are reverted; either alone keeps it.
 - 2026-12-09: checked PR #140. It fixes the deleted or moved file, but not the write race: `write()` still renames without re-hashing the target. The banner now leaves the problem's words to Mirador; `fileProblem` is typed in `host/api.ts` and covered by an e2e test.
-- Next: only the Mirador write race (`ed-8qp.5`, a change in Mirador, not here) is open. A brief for the PR's agent is in `/tmp/editor-review/write-race-prompt.md`.
+- PR #144 (the write race) merged 2026-12-09, after #138 and #140. A fresh clone builds with `plugin.json`'s `build`, and the tracked files hold nothing private.
+- Next: release. Push to a public GitHub repository and tag `v0.1.0` (Mirador's *Add from git…* installs the newest `vX.Y.Z` tag whose `plugin.json` `api` it supports; `version` must match the tag). Then optionally propose it to the sodre90/mirador-plugins catalog. A smoke test on a Mirador built from `release/0.18.x` with the fixes (mode kept, deleted file banner) is worth doing first.
 - Tasks and state are in beads (`bd list --tree`, epic `ed-8qp`).
