@@ -8,7 +8,7 @@ import { afterAll, describe, expect, test } from "bun:test";
 import { existsSync, readdirSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { chromium, webkit, type Browser, type BrowserType, type Page } from "playwright-core";
+import { chromium, webkit, type Browser, type BrowserContext, type BrowserType, type Page } from "playwright-core";
 import { startHarness, type Harness } from "./harness.ts";
 
 const repo = join(import.meta.dir, "..");
@@ -60,10 +60,10 @@ for (const setup of browsers) {
     });
 
     /** A fresh workspace and page showing `content` as `name`. */
-    async function session(content = BASE, name = "notes.txt") {
+    async function session(content = BASE, name = "notes.txt", context?: BrowserContext) {
       const harness = await startHarness(name, content);
       open.push(harness);
-      const page = await browser!.newPage({ viewport: { width: 900, height: 600 } });
+      const page = await (context ?? browser!).newPage({ viewport: { width: 900, height: 600 } });
       pages.push(page);
       const errors: string[] = [];
       page.on("pageerror", (error) => errors.push(error.message));
@@ -182,6 +182,77 @@ for (const setup of browsers) {
       expect(await harness.text()).toBe(other);
       expect(await Bun.file(join(harness.folder, "notes.txt")).text()).toStartWith("alpha line slow");
       await expect(page.locator(".cm-content").innerText()).resolves.toContain("other line one");
+    }, 30_000);
+
+    const changedLine = BASE.replace("beta line", "beta CHANGED");
+    const marks = (page: Page) => page.locator(".cm-change-mark").count();
+    const git = (head: string) => ({ head, tags: [] });
+
+    test("the change gutter marks lines that differ from HEAD, and reads the baseline again only when HEAD moves", async () => {
+      const { harness, page } = await session();
+      harness.setGit(git("c1"), { c1: { "notes.txt": changedLine }, c2: { "notes.txt": BASE } });
+      harness.gitMoved();
+      await page.locator(".changes-menu").waitFor({ state: "visible", timeout: 5000 });
+      await page.locator(".changes-menu").selectOption("HEAD");
+      expect(await until(async () => (await marks(page)) === 1)).toBe(true);
+      expect(harness.readsAt()).toEqual(["c1:notes.txt"]);
+      harness.gitMoved();
+      await Bun.sleep(1000);
+      expect(harness.readsAt()).toEqual(["c1:notes.txt"]);
+      expect(await marks(page)).toBe(1);
+      harness.setGit(git("c2"), { c1: { "notes.txt": changedLine }, c2: { "notes.txt": BASE } });
+      harness.gitMoved();
+      expect(await until(() => harness.readsAt().includes("c2:notes.txt"))).toBe(true);
+      expect(await until(async () => (await marks(page)) === 0)).toBe(true);
+      expect(await until(async () => (await page.locator(".changes-note").textContent()) === "no changes")).toBe(true);
+    }, 30_000);
+
+    test("a failed baseline read clears the marks and shows why", async () => {
+      const { harness, page } = await session();
+      const files = { c1: { "notes.txt": changedLine }, c2: { "notes.txt": changedLine.replace("gamma line", "gamma 2") } };
+      harness.setGit(git("c1"), files);
+      harness.gitMoved();
+      await page.locator(".changes-menu").waitFor({ state: "visible", timeout: 5000 });
+      await page.locator(".changes-menu").selectOption("HEAD");
+      expect(await until(async () => (await marks(page)) === 1)).toBe(true);
+      harness.failReadsAt("c2");
+      harness.setGit(git("c2"), files);
+      harness.gitMoved();
+      expect(await until(async () => (await marks(page)) === 0 && (await page.locator(".banner").textContent())!.includes("can't be read"))).toBe(true);
+      await expect(page.locator(".changes-note").textContent()).resolves.toBe("");
+      const reads = harness.readsAt().filter((read) => read === "c2:notes.txt").length;
+      harness.failReadsAt(null);
+      harness.gitMoved();
+      expect(await until(() => harness.readsAt().filter((read) => read === "c2:notes.txt").length > reads)).toBe(true);
+      expect(await until(async () => (await marks(page)) === 2)).toBe(true);
+    }, 30_000);
+
+    test("two tabs keep each other's open folders", async () => {
+      const context = await browser!.newContext({ viewport: { width: 900, height: 600 } });
+      try {
+        const { harness, page: first } = await session(BASE, "notes.txt", context);
+        await harness.addFile("a/inner.txt", "inner\n");
+        await harness.addFile("b/other.txt", "other\n");
+        const rowA = '.file-row[data-path="a"]';
+        const rowB = '.file-row[data-path="b"]';
+        await first.locator(rowB).waitFor({ timeout: 5000 });
+        const second = await context.newPage();
+        pages.push(second);
+        await second.goto(harness.url);
+        await second.locator(rowB).waitFor({ timeout: 15_000 });
+        await first.locator(rowA).click();
+        await second.locator(rowB).click();
+        const third = await context.newPage();
+        pages.push(third);
+        await third.goto(harness.url);
+        await third.locator(rowA).waitFor({ timeout: 15_000 });
+        await third.locator('.file-row[data-path="a/inner.txt"]').waitFor({ timeout: 5000 });
+        await third.locator('.file-row[data-path="b/other.txt"]').waitFor({ timeout: 5000 });
+        const stored = JSON.parse((await third.evaluate(() => localStorage.getItem("harness:editor:tree"))) ?? "[]") as string[];
+        expect(stored.sort()).toEqual(["a", "b"]);
+      } finally {
+        await context.close();
+      }
     }, 30_000);
 
     test("Ask agent sends the question with the lines it is about", async () => {

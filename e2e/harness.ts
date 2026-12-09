@@ -25,6 +25,14 @@ export interface Harness {
   addFile(path: string, content: string): Promise<void>;
   /** Shows (or, with null, clears) the problem state: the file stopped parsing. */
   setProblem(message: string | null): void;
+  /** What gitRefs and readFileAt answer: the refs (null: no repository) and, by commit, the files' text by path from the workspace. */
+  setGit(refs: { head: string | null; tags: { name: string; commit: string; date: string }[] } | null, files: Record<string, Record<string, string>>): void;
+  /** Makes readFileAt at this commit fail (a server error); null stops failing. */
+  failReadsAt(commit: string | null): void;
+  /** Tells the view git moved: bumps the state's gitChange and publishes. */
+  gitMoved(): void;
+  /** "commit:path" for each readFileAt request, in order. */
+  readsAt(): string[];
   /** Applies an operation as the agent would. */
   agentApply(operation: unknown): Promise<void>;
   /** The operations the view sent through `mirador.apply`, in order. */
@@ -44,20 +52,24 @@ const BRIDGE = `
   const fileListeners = new Set();
   const gitListeners = new Set();
   let latest;
-  const items = new Map();
+  // Shared by the pages of one browser context, as Mirador's storage is by a workspace's editor tabs.
+  const PREFIX = "harness:";
+  const keys = () => Object.keys(localStorage).filter((k) => k.startsWith(PREFIX)).map((k) => k.slice(PREFIX.length));
   const storage = {
-    get length() { return items.size; },
-    key: (i) => [...items.keys()][i] ?? null,
-    getItem: (k) => items.has(k) ? items.get(k) : null,
-    setItem: (k, v) => { items.set(k, String(v)); },
-    removeItem: (k) => { items.delete(k); },
-    clear: () => items.clear(),
+    get length() { return keys().length; },
+    key: (i) => keys()[i] ?? null,
+    getItem: (k) => localStorage.getItem(PREFIX + k),
+    setItem: (k, v) => { localStorage.setItem(PREFIX + k, String(v)); },
+    removeItem: (k) => { localStorage.removeItem(PREFIX + k); },
+    clear: () => keys().forEach((k) => localStorage.removeItem(PREFIX + k)),
   };
   const emit = (state) => {
     const filesChanged = latest !== undefined && latest.filesChange !== state.filesChange;
+    const gitChanged = latest !== undefined && latest.gitChange !== state.gitChange;
     latest = state;
     listeners.forEach((l) => l(state));
     if (filesChanged) fileListeners.forEach((l) => l());
+    if (gitChanged) gitListeners.forEach((l) => l());
   };
   const answered = (r) => r.ok ? r : r.text().then((message) => Promise.reject(new Error(message)));
   const poll = async () => {
@@ -80,8 +92,10 @@ const BRIDGE = `
     open(file) { return fetch("/open?file=" + encodeURIComponent(file), { method: "POST" }).then(answered).then(() => undefined); },
     onFiles(listener) { fileListeners.add(listener); return () => fileListeners.delete(listener); },
     onGitChange(listener) { gitListeners.add(listener); return () => gitListeners.delete(listener); },
-    gitRefs() { return Promise.resolve(null); },
-    readFileAt() { return Promise.resolve(null); },
+    gitRefs() { return fetch("/git/refs").then(answered).then((r) => r.json()); },
+    readFileAt(ref, path) {
+      return fetch("/git/file?ref=" + encodeURIComponent(ref) + "&path=" + encodeURIComponent(path)).then((r) => r.status === 404 ? null : Promise.resolve(answered(r)).then((ok) => ok.blob()));
+    },
     changedSince() { return Promise.resolve([]); },
     run() {},
     stopTask() {},
@@ -102,6 +116,11 @@ export async function startHarness(name: string, content: string, { port = 0 }: 
   let problem: string | null = null;
   let documentId = 1;
   let filesChange = 0;
+  let gitChange = 0;
+  let gitRefs: Parameters<Harness["setGit"]>[0] = null;
+  let gitFiles: Record<string, Record<string, string>> = {};
+  let failingCommit: string | null = null;
+  const reads: string[] = [];
   let version = 0;
   let seq = 0;
   let waiting: (() => void)[] = [];
@@ -117,7 +136,7 @@ export async function startHarness(name: string, content: string, { port = 0 }: 
     app: "editor",
     file: relative(folder, file),
     filesChange,
-    gitChange: 0,
+    gitChange,
     document,
     lastChange,
     problem,
@@ -175,6 +194,15 @@ export async function startHarness(name: string, content: string, { port = 0 }: 
         const files = (await readdir(folder, { recursive: true, withFileTypes: true })).filter((entry) => entry.isFile()).map((entry) => relative(folder, join(entry.parentPath, entry.name)));
         return Response.json({ files: files.sort(), truncated: false });
       }
+      if (url.pathname === "/git/refs") return Response.json(gitRefs);
+      if (url.pathname === "/git/file") {
+        const ref = url.searchParams.get("ref") ?? "";
+        const path = url.searchParams.get("path") ?? "";
+        reads.push(`${ref}:${path}`);
+        if (ref === failingCommit) return new Response("git failed", { status: 500 });
+        const content = gitFiles[ref]?.[path];
+        return content === undefined ? new Response("missing", { status: 404 }) : new Response(content);
+      }
       if (url.pathname === "/open" && request.method === "POST") {
         const path = normalize(url.searchParams.get("file") ?? "");
         if (path.startsWith("..") || !(await Bun.file(join(folder, path)).exists())) return new Response(`${path} isn't a file of the workspace.`, { status: 400 });
@@ -215,6 +243,18 @@ export async function startHarness(name: string, content: string, { port = 0 }: 
       filesChange++;
       changed();
     },
+    setGit(refs, files) {
+      gitRefs = refs;
+      gitFiles = files;
+    },
+    failReadsAt(commit) {
+      failingCommit = commit;
+    },
+    gitMoved() {
+      gitChange++;
+      changed();
+    },
+    readsAt: () => reads,
     setProblem(message) {
       problem = message;
       changed();
