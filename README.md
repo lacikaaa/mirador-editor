@@ -1,5 +1,7 @@
 # Editor
 
+[![CI](https://github.com/lacikaaa/mirador-editor/actions/workflows/ci.yml/badge.svg)](https://github.com/lacikaaa/mirador-editor/actions/workflows/ci.yml)
+
 A Mirador app plugin for quick edits to any text file of the workspace. It sits beside the agent conversation: you edit the file in place, and the agent's changes merge into the same view as they happen. Heavy work goes to your IDE, through Mirador's "Open in editor".
 
 ![The editor in light mode: file tree, a TypeScript file, status bar](docs/screenshots/editor-light.png)

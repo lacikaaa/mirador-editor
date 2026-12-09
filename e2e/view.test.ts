@@ -50,6 +50,13 @@ const BASE = "alpha line\nbeta line\ngamma line\ndelta line\n";
 for (const setup of browsers) {
   const browser = built ? await setup.launch() : null;
   if (!browser) console.warn(`e2e: ${setup.name} skipped (${built ? "it did not launch" : "run bun run build first"})`);
+  // CI names the browsers that must run (E2E_REQUIRE=chromium,webkit), so a missing one fails instead of skipping.
+  const required = (process.env.E2E_REQUIRE ?? "").toLowerCase().split(",").includes(setup.name.toLowerCase());
+  if (!browser && required) {
+    test(`${setup.name} launches`, () => {
+      throw new Error(`${setup.name} is required (E2E_REQUIRE) but ${built ? "did not launch" : "dist/view.js is missing"}`);
+    });
+  }
 
   describe.skipIf(!browser)(`the view in ${setup.name}`, () => {
     const open: Harness[] = [];

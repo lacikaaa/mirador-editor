@@ -1,0 +1,47 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    name: Typecheck, unit tests, build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.5
+      # The same command Mirador runs when it installs the plugin (plugin.json "build").
+      - run: bun install --frozen-lockfile
+      - run: bun run typecheck
+      - run: bun test tests
+      - run: bun run build
+      - name: Bundle within the 1.5 MB budget
+        run: |
+          size=$(stat -c %s dist/view.js)
+          echo "dist/view.js: $size bytes"
+          test "$size" -le 1572864
+
+  e2e:
+    name: View in Chromium and WebKit
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.5
+      - run: bun install --frozen-lockfile
+      - run: bun node_modules/playwright-core/cli.js install --with-deps chromium webkit
+      - run: bun run e2e
+        env:
+          E2E_REQUIRE: chromium,webkit
