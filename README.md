@@ -1,0 +1,48 @@
+# Editor
+
+A Mirador app plugin for quick edits to any text file of the workspace. It sits beside the agent conversation: you edit the file in place, and the agent's changes merge into the same view as they happen. Heavy work goes to your IDE, through Mirador's "Open in editor".
+
+Screenshots: to come.
+
+## Features
+
+- CodeMirror 6 with the bundled languages: JavaScript, TypeScript, JSX and TSX, Python, JSON, Markdown, HTML, CSS, YAML, Rust, Go, Java, SQL, XML, C and C++, plus shell, TOML, Dockerfile, properties and nginx
+- A file tree of the workspace, and a strip of recently opened files, each with its cursor and scroll position
+- A change gutter that marks lines changed against `HEAD`, or against a tag you pick
+- "Ask agent" (Ctrl/⌘+Shift+A) sends the agent a question about the current file and lines
+- Optional vim mode
+- Saving after 1.5 s of idle, on blur, and on Ctrl/⌘+S
+- A problem banner when the file stops parsing after an outside edit; the editor is read-only until the problem clears
+
+## Opening a file
+
+- In the chat, type `/editor:open @path/to/file`.
+- Ask the agent to open it. It calls `app_open { app: "editor", file }`.
+- Click the file in the editor's file tree.
+
+## Requirements
+
+- Mirador with plugin API 28 or newer (0.18.x and later).
+- To install, add the repository's git URL in Settings → Plugins.
+
+## Limits
+
+- Text files only, in UTF-8, up to 1 MB. Binary, non-UTF-8 and lone-CR files are refused with a message.
+- Mixed line endings are kept, and the file is written with the ending most of its lines use.
+- Mirador releases without the file-write fix (PR #138 on sodre90/mirador) save files with mode 0600. A script loses its exec bit, and a file loses read access for its group and others.
+- Alt+↑/↓ are left to Mirador, which uses them to switch conversations.
+- One tab per file: switching files drops the undo history.
+
+## Development
+
+```sh
+bun install
+bun run typecheck   # TypeScript check
+bun test            # unit tests
+bun run e2e         # view tests in Chromium through playwright-core; WebKit too, when it can launch
+bun run build       # writes dist/view.js
+```
+
+## Licence
+
+MIT. Third-party notices, including the code copied from neo-manuscript, are in [THIRD_PARTY.md](THIRD_PARTY.md).
