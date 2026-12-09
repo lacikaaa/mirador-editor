@@ -28,7 +28,7 @@ Screenshots: to come.
 ## Limits
 
 - Text files only, in UTF-8, up to 1 MB. Binary, non-UTF-8 and lone-CR files are refused with a message.
-- Mixed line endings are kept, and the file is written with the ending most of its lines use.
+- A file with mixed line endings is written with the ending most of its lines use, so the other lines change on the first save.
 - Mirador releases without the file-write fix (PR #138 on sodre90/mirador) save files with mode 0600. A script loses its exec bit, and a file loses read access for its group and others.
 - Alt+↑/↓ are left to Mirador, which uses them to switch conversations.
 - One tab per file: switching files drops the undo history.
