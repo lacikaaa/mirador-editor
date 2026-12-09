@@ -106,10 +106,15 @@ export class FileTree {
   }
 
   private toggle(path: string) {
-    if (this.expanded.has(path)) this.expanded.delete(path);
-    else this.expanded.add(path);
+    const open = !this.expanded.has(path);
+    if (open) this.expanded.add(path);
+    else this.expanded.delete(path);
     try {
-      this.options.mirador.storage.setItem(TREE_KEY, JSON.stringify([...this.expanded]));
+      // Another editor tab may have opened or closed folders since: change only this one in what is stored.
+      const stored = new Set(parseStringList(this.options.mirador.storage.getItem(TREE_KEY)));
+      if (open) stored.add(path);
+      else stored.delete(path);
+      this.options.mirador.storage.setItem(TREE_KEY, JSON.stringify([...stored]));
     } catch {
       // Storage full: the tree still works, it just won't be remembered.
     }

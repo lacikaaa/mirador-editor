@@ -10,6 +10,8 @@ const REF_KEY = "editor:changes-ref";
 const OFF = "off";
 const HEAD = "HEAD";
 const DEBOUNCE_MS = 300;
+/** Baselines kept, by commit and file; the first added goes first. */
+const MAX_BASELINES = 16;
 
 /** Sets the line starts to mark; none takes the marks away. */
 const setChangedLines = StateEffect.define<number[]>();
@@ -53,6 +55,8 @@ export class ChangeMarks {
   private baselines = new Map<string, Promise<string | null>>();
   private timer: ReturnType<typeof setTimeout> | null = null;
   private run = 0;
+  /** The last compare couldn't read the baseline: try again on the next git change. */
+  private failed = false;
 
   constructor(private mirador: MiradorBridge, private report: (message: string | null) => void) {
     this.element.className = "changes";
@@ -70,7 +74,6 @@ export class ChangeMarks {
       } catch {
         // Storage full: the choice holds until the view reloads.
       }
-      this.baselines.clear();
       this.compareNow();
     });
     void this.readRefs().then(() => {
@@ -123,24 +126,29 @@ export class ChangeMarks {
     this.select.value = options.some(([value]) => value === stored) ? stored : OFF;
   }
 
+  /** Compares again when the chosen ref now names another commit (baselines are kept by commit), or the last read failed. */
   private async gitMoved() {
+    const before = this.chosen();
     await this.readRefs();
-    this.baselines.clear();
-    this.compareNow();
+    if (this.chosen() !== before || this.failed) this.compareNow();
   }
 
   /** The file's text at the commit; null when it wasn't there. */
   private baseline(commit: string, file: string): Promise<string | null> {
-    let known = this.baselines.get(file);
+    const key = `${commit}:${file}`;
+    let known = this.baselines.get(key);
     if (!known) {
+      if (this.baselines.size >= MAX_BASELINES) this.baselines.delete(this.baselines.keys().next().value!);
       known = this.mirador.readFileAt(commit, file).then(async (blob) => {
         if (blob === null) return null;
         if (blob.size > MAX_BYTES) throw new Error("the file is too large to compare");
         return asDocumentText(await blob.text());
       });
-      this.baselines.set(file, known);
+      this.baselines.set(key, known);
       // A failed read is tried again next time.
-      known.catch(() => this.baselines.delete(file));
+      known.catch(() => {
+        if (this.baselines.get(key) === known) this.baselines.delete(key);
+      });
     }
     return known;
   }
@@ -151,6 +159,7 @@ export class ChangeMarks {
     const view = this.view;
     if (!view) return;
     const run = ++this.run;
+    this.failed = false;
     const commit = this.chosen();
     if (commit === null || this.file === null) {
       this.note.textContent = "";
@@ -172,7 +181,11 @@ export class ChangeMarks {
         view.dispatch({ effects: setChangedLines.of(starts) });
       },
       (error: Error) => {
-        if (run !== this.run) return;
+        if (run !== this.run || view !== this.view) return;
+        this.failed = true;
+        // Marks from an earlier compare would be stale now.
+        this.note.textContent = "";
+        view.dispatch({ effects: setChangedLines.of([]) });
         this.report(`${file} can't be read at ${this.select.value}: ${error.message}`);
       },
     );

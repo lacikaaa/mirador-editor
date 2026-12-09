@@ -21,12 +21,18 @@ export interface Harness {
   text(): Promise<string>;
   /** Writes the file as an editor outside Mirador would, and publishes the state with author "outside". */
   outsideEdit(raw: string): Promise<void>;
+  /** Writes another file of the workspace and tells the view the files changed. */
+  addFile(path: string, content: string): Promise<void>;
   /** Shows (or, with null, clears) the problem state: the file stopped parsing. */
   setProblem(message: string | null): void;
   /** Applies an operation as the agent would. */
   agentApply(operation: unknown): Promise<void>;
   /** The operations the view sent through `mirador.apply`, in order. */
   ops(): unknown[];
+  /** What the view's operations were applied to, in order: the file's path from the workspace. */
+  appliedTo(): string[];
+  /** Holds each of the view's operations this long before applying it, as a slow host would; 0 applies at once. */
+  setApplyDelay(ms: number): void;
   /** The texts the view sent through `mirador.prompt`. */
   prompts(): string[];
   stop(): Promise<void>;
@@ -100,6 +106,8 @@ export async function startHarness(name: string, content: string, { port = 0 }: 
   let seq = 0;
   let waiting: (() => void)[] = [];
   const ops: unknown[] = [];
+  const appliedTo: string[] = [];
+  let applyDelay = 0;
   const prompts: string[] = [];
   const view = await readFile(join(import.meta.dir, "..", "dist", "view.js"), "utf8");
 
@@ -144,8 +152,10 @@ export async function startHarness(name: string, content: string, { port = 0 }: 
       if (url.pathname === "/apply") {
         const { op, author } = (await request.json()) as { op: unknown; author: AppAuthor };
         ops.push(op);
+        if (applyDelay > 0) await Bun.sleep(applyDelay);
         try {
           await apply(op, author);
+          appliedTo.push(relative(folder, file));
           return new Response("ok");
         } catch (error) {
           return new Response((error as Error).message, { status: 400 });
@@ -199,12 +209,22 @@ export async function startHarness(name: string, content: string, { port = 0 }: 
       lastChange = { seq: ++seq, author: { kind: "outside" }, summary: "Changed outside Mirador", touched: [], at: Date.now() };
       changed();
     },
+    async addFile(path, content) {
+      await mkdir(dirname(join(folder, path)), { recursive: true });
+      await writeFile(join(folder, path), content);
+      filesChange++;
+      changed();
+    },
     setProblem(message) {
       problem = message;
       changed();
     },
     agentApply: (operation) => apply(operation, { kind: "agent", conversationId: "c", turnSeq: 1 }),
     ops: () => ops,
+    appliedTo: () => appliedTo,
+    setApplyDelay(ms) {
+      applyDelay = ms;
+    },
     prompts: () => prompts,
     async stop() {
       await server.stop(true);

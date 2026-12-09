@@ -104,12 +104,14 @@ vimButton.addEventListener("click", () => {
 function savePlace() {
   if (!editor || currentFile === null) return;
   const { anchor, head } = editor.view.state.selection.main;
-  places = rememberPlace(places, currentFile, { anchor, head, scroll: Math.max(0, editor.view.scrollDOM.scrollTop) });
+  // Another editor tab may have written since: start from what is stored now.
+  places = rememberPlace(parsePlaces(mirador.storage.getItem(PLACES_KEY)), currentFile, { anchor, head, scroll: Math.max(0, editor.view.scrollDOM.scrollTop) });
   store(PLACES_KEY, JSON.stringify(places));
 }
 
 function restorePlace(created: Editor, file: string) {
-  const place = places.find(([path]) => path === file)?.[1];
+  // Another editor tab may have saved a newer place; this tab's own stays if storage was full.
+  const place = (parsePlaces(mirador.storage.getItem(PLACES_KEY)).find(([path]) => path === file) ?? places.find(([path]) => path === file))?.[1];
   if (!place) return;
   const length = created.view.state.doc.length;
   created.view.dispatch({ selection: { anchor: Math.min(place.anchor, length), head: Math.min(place.head, length) } });
@@ -271,7 +273,7 @@ function build(state: AppDocumentState<TextDocument>) {
   changes.attach(created.view, currentFile);
   tree.setCurrent(currentFile);
   if (currentFile !== null) {
-    recent = pushRecent(recent, currentFile);
+    recent = pushRecent(parseStringList(mirador.storage.getItem(RECENT_KEY)).slice(0, MAX_RECENT), currentFile);
     store(RECENT_KEY, JSON.stringify(recent));
   }
   recentStrip.show(recent, currentFile);

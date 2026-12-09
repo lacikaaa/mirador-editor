@@ -165,6 +165,25 @@ for (const setup of browsers) {
       await expect(page.locator(".cm-content").innerText()).resolves.toContain("alpha line kept");
     }, 30_000);
 
+    test("opening another file while an edit is still being applied waits for it, so the edit stays on its own file", async () => {
+      const { harness, page } = await session();
+      const other = "other line one\nother line two\n";
+      await harness.addFile("other.txt", other);
+      const row = page.locator('.file-row[data-path="other.txt"]');
+      await row.waitFor({ timeout: 5000 });
+      harness.setApplyDelay(2500);
+      await endOfFirstLine(page);
+      await page.keyboard.type(" slow", { delay: 20 });
+      await page.keyboard.press(`${setup.mod}+S`);
+      expect(await until(() => harness.ops().length === 1, 3000)).toBe(true);
+      await row.click();
+      await page.locator(".topbar .file", { hasText: "other.txt" }).waitFor({ timeout: 10_000 });
+      expect(harness.appliedTo()).toEqual(["notes.txt"]);
+      expect(await harness.text()).toBe(other);
+      expect(await Bun.file(join(harness.folder, "notes.txt")).text()).toStartWith("alpha line slow");
+      await expect(page.locator(".cm-content").innerText()).resolves.toContain("other line one");
+    }, 30_000);
+
     test("Ask agent sends the question with the lines it is about", async () => {
       const { harness, page } = await session();
       await endOfFirstLine(page);
