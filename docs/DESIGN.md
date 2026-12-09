@@ -218,5 +218,6 @@ These are the same as neo-manuscript's, so the agent's vocabulary matches across
 - e2e harness and Chromium tests done (`bun run e2e`); WebKit skips on this machine (missing `libicu66`).
 - **Bundle over budget**: 1,166,486 bytes minified (413 kB gzipped) after M3, against the 1 MiB budget; vim, the tree and the gutter added about 144 kB. The user raised the budget to 1.5 MB.
 - View review (2026-12-09): fixed Ask agent never sending, and an old document's send timer firing after the tab moved on. Open bugs in beads: typing lost when a file opens while an edit is in flight, typing dropped when a problem arrives mid-batch, a refused edit reverted silently, storage lists overwritten across tabs, change-gutter cache.
-- Stopped at 72% of the 5-hour window, per the session rule. Next: the P1 bugs above, then M4 (README, smoke test on a real 0.18.x host, Ctrl/⌘+F check).
+- Continued to 78%: the P1 sync bugs are fixed (5dbfee6). Typing waits unsent while `problem` is set; an edit with no state back in 4 s is taken as refused, merged with the host's latest text from where it started and sent again (a host slower than 4 s could then apply it twice; accepted); the file tree and recent files open another file only once the last edit is saved (6 s, else a notice). README written.
+- Next: smoke test on a real 0.18.x Mirador (the user's own runs plugin API 28; Mirador can link a plugin from a folder), the Ctrl/⌘+F check, screenshots, then the P3 bugs in beads.
 - Tasks and state are in beads (`bd list --tree`, epic `ed-8qp`).
