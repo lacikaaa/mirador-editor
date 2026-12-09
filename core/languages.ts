@@ -80,9 +80,10 @@ const language = (id: LanguageId): Language => ({ id, name: NAMES[id] });
 /** The language a file is highlighted as: by its name first (Dockerfile, .bashrc), then by its extension. */
 export function languageOf(path: string): Language {
   const name = baseName(path).toLowerCase();
-  const byName = BY_NAME[name];
+  const byName = Object.hasOwn(BY_NAME, name) ? BY_NAME[name] : undefined;
   if (byName) return language(byName);
-  const byExtension = BY_EXTENSION[extensionOf(name)];
+  const extension = extensionOf(name);
+  const byExtension = Object.hasOwn(BY_EXTENSION, extension) ? BY_EXTENSION[extension] : undefined;
   return language(byExtension ?? "plain");
 }
 
@@ -94,7 +95,7 @@ const BINARY_EXTENSIONS = new Set(
     "ttf otf woff woff2 eot " +
     "zip tar gz tgz bz2 xz zst 7z rar jar war lz lzma cab iso dmg deb rpm apk " +
     "pdf doc docx xls xlsx ppt pptx odt ods odp " +
-    "exe dll so dylib a o obj lib bin dat class pyc pyo pyd wasm node " +
+    "exe dll so dylib a o obj bin class pyc pyo pyd wasm node " +
     "sqlite sqlite3 db mdb"
   ).split(" "),
 );

@@ -45,3 +45,9 @@ describe("isKnownBinary", () => {
 
   test.each(["a.ts", "a.svg", "Makefile", "a.txt", "png", "dir.png/file", "a.md", ""])("%s is not", (path) => expect(isKnownBinary(path)).toBe(false));
 });
+
+test("names of Object's own properties are not languages", () => {
+  for (const name of ["constructor", "x.constructor", "valueOf", "toString", "a.__proto__", "hasOwnProperty"]) {
+    expect(languageOf(name)).toEqual({ id: "plain", name: "Plain text" });
+  }
+});

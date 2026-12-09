@@ -12,7 +12,6 @@ describe("round trips", () => {
     ["no trailing newline", "a\nb"],
     ["no trailing newline, CRLF", "a\r\nb"],
     ["empty", ""],
-    ["a lone CR", "a\rb\n"],
   ])("%s comes back byte for byte", (_name, raw) => {
     expect(roundTrip(raw)).toBe(raw);
   });
@@ -22,8 +21,9 @@ describe("round trips", () => {
     expect(parseDocument("\uFEFFx")).toEqual({ text: "x", eol: "\n", bom: true });
   });
 
-  test("a lone CR stays in the text", () => {
-    expect(parseDocument("a\rb\n").text).toBe("a\rb\n");
+  test("a lone CR is refused: the editor would turn it into a line break", () => {
+    expect(() => parseDocument("a\rb\n")).toThrow("lone CR");
+    expect(() => parseDocument("a\r\r\nb")).toThrow("lone CR");
   });
 
   test("empty document", () => {

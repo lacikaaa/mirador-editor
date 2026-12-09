@@ -14,7 +14,7 @@ describe("describeDocument", () => {
   });
 
   test("a byte-order mark", () => {
-    expect(describeDocument(parseDocument("\uFEFFa")).split("\n")[0]).toBe("1 lines, LF line endings, with a byte-order mark");
+    expect(describeDocument(parseDocument("\uFEFFa")).split("\n")[0]).toBe("1 line, LF line endings, with a byte-order mark");
     expect(describeDocument(parseDocument("\uFEFFa\r\nb")).split("\n")[0]).toBe("2 lines, CRLF line endings, with a byte-order mark");
   });
 

@@ -28,6 +28,7 @@ export function parseDocument(raw: string): TextDocument {
   }
   if (raw.slice(0, BINARY_SNIFF_CHARACTERS).includes("\0")) throw new Error("This is a binary file; the editor opens text files only.");
   if (raw.includes("\uFFFD")) throw new Error("This file isn't UTF-8 text, and saving it from the editor would damage it; open it in your IDE.");
+  if (/\r(?!\n)/.test(raw)) throw new Error("This file has line breaks written as a lone CR (old Mac style), which the editor can't keep; open it in your IDE.");
   const bom = raw.startsWith("\uFEFF");
   const body = bom ? raw.slice(1) : raw;
   const crlf = body.match(/\r\n/g)?.length ?? 0;

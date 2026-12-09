@@ -17,6 +17,13 @@ const lineOfSample = (needle: string) => SAMPLE.slice(0, SAMPLE.indexOf(needle))
 describe("edit", () => {
   const at = SAMPLE.indexOf("world");
 
+  test("on a CRLF file, positions and expect count a line break as one character", () => {
+    const crlf = "a\r\nb\r\nc\r\n";
+    const applied = apply(crlf, { op: "edit", changes: [{ from: 0, to: 3, insert: "X", expect: "a\r\nb" }] });
+    expect(applied.document.text).toBe("X\nc\n");
+    expect(() => apply(crlf, { op: "edit", changes: [{ from: 0, to: 4, insert: "X", expect: "a\r\nb" }] })).toThrow("one character");
+  });
+
   test("replaces at the position when the text there is as expected, and undoes", () => {
     const op = { op: "edit", changes: [{ from: at, to: at + 5, insert: "there", expect: "world" }] };
     const applied = apply(SAMPLE, op);

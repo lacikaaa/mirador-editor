@@ -11,7 +11,7 @@ export const LISTED_LINES = 1000;
 export function describeDocument({ text, eol, bom }: TextDocument): string {
   if (text === "") return `The file is empty.\n\n${OPERATIONS_HELP}`;
   const lines = text.split("\n");
-  const head = `${lines.length} lines, ${eol === "\r\n" ? "CRLF" : "LF"} line endings${bom ? ", with a byte-order mark" : ""}`;
+  const head = `${lines.length} ${lines.length === 1 ? "line" : "lines"}, ${eol === "\r\n" ? "CRLF" : "LF"} line endings${bom ? ", with a byte-order mark" : ""}`;
   const listed = lines.slice(0, LISTED_LINES).map((line, index) => `${index + 1}| ${line}`).join("\n");
   const rest = lines.length > LISTED_LINES ? `\n… ${lines.length - LISTED_LINES} more lines; read the file for them.` : "";
   return `${head}\n${listed}${rest}\n\n${OPERATIONS_HELP}`;

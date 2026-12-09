@@ -46,9 +46,11 @@ function parseChange(raw: unknown, index: number): TextChange {
   const { from, to, insert, expect, prefix, suffix } = raw;
   if (!isLine(from) || !isLine(to) || to < from) throw new Error(`${where} needs whole numbers from <= to, got from ${JSON.stringify(from)} and to ${JSON.stringify(to)}.`);
   if (typeof insert !== "string" || typeof expect !== "string") throw new Error(`${where} needs insert and expect as strings.`);
-  if (expect.length !== to - from) throw new Error(`${where}: expect is ${expect.length} characters long but from..to covers ${to - from}.`);
   if ((prefix !== undefined && typeof prefix !== "string") || (suffix !== undefined && typeof suffix !== "string")) throw new Error(`${where}: prefix and suffix must be strings.`);
-  return { from, to, insert: unix(insert), expect: unix(expect), prefix: prefix === undefined ? undefined : unix(prefix), suffix: suffix === undefined ? undefined : unix(suffix) };
+  // Normalised before the length check: the document counts every line break as one character, so from..to does too.
+  const expected = unix(expect);
+  if (expected.length !== to - from) throw new Error(`${where}: expect is ${expected.length} characters long but from..to covers ${to - from}. Positions count every line break as one character.`);
+  return { from, to, insert: unix(insert), expect: expected, prefix: prefix === undefined ? undefined : unix(prefix), suffix: suffix === undefined ? undefined : unix(suffix) };
 }
 
 /** Checks an operation as it came from the agent or the view, saying what is wrong and what would work. */
