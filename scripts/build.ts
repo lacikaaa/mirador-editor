@@ -28,10 +28,11 @@ import(URL.createObjectURL(new Blob([code], { type: "text/javascript" })));
 `;
   const path = join(outdir, "view.js");
   await Bun.write(path, loader);
-  return { path, size: Buffer.byteLength(loader), gzipped: gzipSync(loader).length };
+  return { path, size: Buffer.byteLength(loader), gzipped: gzipSync(loader).length, bundleSize: Buffer.byteLength(bundle) };
 }
 
 if (import.meta.main) {
   const output = await buildView(join(repo, "dist"));
+  console.log(`bundle (minified, before escaping): ${output.bundleSize} bytes`);
   console.log(`${output.path}: ${output.size} bytes, ${output.gzipped} bytes gzipped`);
 }

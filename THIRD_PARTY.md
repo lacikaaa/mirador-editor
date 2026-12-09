@@ -45,4 +45,6 @@ dependency of `core/diff.ts`, and the view bundles it. Its license text is in `n
 
 ## CodeMirror
 
-CodeMirror: added in M2.
+[CodeMirror](https://codemirror.net/) 6 (the `@codemirror/*` packages and `@lezer/*`), MIT License, Copyright (C) 2018-2021 by Marijn
+Haverbeke <marijn@haverbeke.berlin>, Adrian Heine and others. The view bundles it. Each package's license text is in
+`node_modules/@codemirror/<package>/LICENSE` after `bun install`.
