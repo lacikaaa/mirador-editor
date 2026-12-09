@@ -1,19 +1,28 @@
 import type { TextDocument } from "../core/document.ts";
 import { languageOf } from "../core/languages.ts";
+import { askPrompt, MAX_RECENT, parsePlaces, parseStringList, pushRecent, rememberPlace } from "../core/workspace.ts";
 import type { AppDocumentState, MiradorBridge } from "../host/api.ts";
+import { AskInput } from "./ask.ts";
+import { ChangeMarks } from "./changes.ts";
 import { createEditor, type Editor } from "./editor.ts";
+import { FileTree } from "./files.ts";
 import { detectIndent } from "./indent.ts";
+import { RecentStrip } from "./recent.ts";
 import css from "./styles.css" with { type: "text" };
 import { DocumentSync } from "./sync.ts";
 
 const mirador = (window as unknown as { mirador: MiradorBridge<TextDocument> }).mirador;
 
+const RECENT_KEY = "editor:recent";
+const PLACES_KEY = "editor:places";
+const VIM_KEY = "editor:vim";
+
 const style = document.createElement("style");
 style.textContent = css;
 document.head.append(style);
 
-const element = (tag: string, className: string, parent?: HTMLElement) => {
-  const node = document.createElement(tag);
+const element = <T extends HTMLElement = HTMLElement>(tag: string, className: string, parent?: HTMLElement) => {
+  const node = document.createElement(tag) as T;
   node.className = className;
   parent?.append(node);
   return node;
@@ -23,45 +32,171 @@ const app = element("div", "app", document.body);
 const topbar = element("header", "topbar", app);
 const fileName = element("span", "file", topbar);
 const languageName = element("span", "language", topbar);
+const askButton = element<HTMLButtonElement>("button", "ask-button", topbar);
+askButton.type = "button";
+askButton.textContent = "Ask agent";
+askButton.title = "Ask the agent about the selection (Ctrl/⌘+Shift+A)";
 const saveMark = element("span", "save", topbar);
+const recentStrip = new RecentStrip((path) => void openFile(path));
+app.append(recentStrip.element);
 const banner = element("div", "banner", app);
 banner.hidden = true;
-const editorArea = element("div", "editor", app);
+const body = element("div", "body", app);
+const editorArea = element("div", "editor", body);
 const statusbar = element("footer", "statusbar", app);
 const cursorLabel = element("span", "cursor", statusbar);
 const indentLabel = element("span", "indent", statusbar);
 const eolLabel = element("span", "eol", statusbar);
 const bomLabel = element("span", "bom", statusbar);
+const spacer = element("span", "spacer", statusbar);
+const changes = new ChangeMarks(mirador, (message) => showNotice(message));
+statusbar.append(changes.element);
+const vimButton = element<HTMLButtonElement>("button", "vim", statusbar);
+vimButton.type = "button";
+vimButton.title = "Vim key bindings";
+spacer.style.marginLeft = "auto";
 
 type SaveMark = "Saved" | "Unsaved" | "Not saved";
 
 let editor: Editor | null = null;
 let sync: DocumentSync | null = null;
 let documentId: string | null = null;
+let currentFile: string | null = null;
 let problem: string | null = null;
+let notice: string | null = null;
+let noticeTimer: ReturnType<typeof setTimeout> | null = null;
 let savedTimer: ReturnType<typeof setTimeout> | null = null;
+let vimOn = mirador.storage.getItem(VIM_KEY) === "on";
+let recent = parseStringList(mirador.storage.getItem(RECENT_KEY)).slice(0, MAX_RECENT);
+let places = parsePlaces(mirador.storage.getItem(PLACES_KEY));
+/** What the "Ask agent" question is about, taken when the input opens. */
+let askTarget: { file: string; text: string; from: number; to: number } | null = null;
+
+const tree = new FileTree({ mirador, onOpen: (path) => void openFile(path) });
+body.prepend(tree.element);
+
+/** Settings are small, but the host's storage can be full: the editor then just forgets them. */
+const store = (key: string, value: string) => {
+  try {
+    mirador.storage.setItem(key, value);
+  } catch {
+    // Nothing to do.
+  }
+};
 
 const showSave = (mark: SaveMark) => {
   saveMark.textContent = mark;
 };
 
+const showVim = () => {
+  vimButton.textContent = `Vim: ${vimOn ? "on" : "off"}`;
+};
+showVim();
+vimButton.addEventListener("click", () => {
+  vimOn = !vimOn;
+  store(VIM_KEY, vimOn ? "on" : "off");
+  showVim();
+  editor?.setVim(vimOn);
+  editor?.view.focus();
+});
+
+/** Remembers where the cursor and the scroll are in the open file, for when it opens again. */
+function savePlace() {
+  if (!editor || currentFile === null) return;
+  const { anchor, head } = editor.view.state.selection.main;
+  places = rememberPlace(places, currentFile, { anchor, head, scroll: Math.max(0, editor.view.scrollDOM.scrollTop) });
+  store(PLACES_KEY, JSON.stringify(places));
+}
+
+function restorePlace(created: Editor, file: string) {
+  const place = places.find(([path]) => path === file)?.[1];
+  if (!place) return;
+  const length = created.view.state.doc.length;
+  created.view.dispatch({ selection: { anchor: Math.min(place.anchor, length), head: Math.min(place.head, length) } });
+  created.view.scrollDOM.scrollTop = place.scroll;
+  requestAnimationFrame(() => {
+    if (editor === created) created.view.scrollDOM.scrollTop = place.scroll;
+  });
+}
+
 /** Sends what the user typed now: before another file opens, on Mod-s, on blur and when the page goes away. */
 export function flushNow() {
   sync?.flush();
+  savePlace();
+}
+
+function renderBanner() {
+  const text = problem !== null ? `This file can't be read as it is now: ${problem}. The editor is read-only until it reads again.` : notice;
+  banner.hidden = text === null;
+  banner.textContent = text ?? "";
+}
+
+/** A message in the banner for a few seconds; a problem with the file takes its place while there is one. */
+function showNotice(message: string | null) {
+  if (noticeTimer) clearTimeout(noticeTimer);
+  noticeTimer = null;
+  notice = message;
+  renderBanner();
+  if (message !== null) {
+    noticeTimer = setTimeout(() => {
+      notice = null;
+      renderBanner();
+    }, 5000);
+  }
 }
 
 function showProblem(message: string | null) {
   problem = message;
-  banner.hidden = message === null;
-  banner.textContent = message === null ? "" : `This file can't be read as it is now: ${message}. The editor is read-only until it reads again.`;
+  renderBanner();
   editor?.setReadOnly(message !== null);
 }
+
+async function openFile(path: string) {
+  if (path === currentFile) return;
+  flushNow();
+  try {
+    await mirador.open(path);
+    showNotice(null);
+  } catch (error) {
+    showNotice(`${path} can't be opened: ${(error as Error).message}`);
+  }
+}
+
+const ask = new AskInput(
+  (question) => {
+    const target = askTarget;
+    askTarget = null;
+    editor?.view.focus();
+    if (!target) return;
+    flushNow();
+    mirador.prompt(askPrompt(target.file, target.text, target.from, target.to, question)).then(
+      () => showNotice(null),
+      (error: Error) => showNotice(`The question wasn't sent: ${(error as Error).message}`),
+    );
+  },
+  () => {
+    askTarget = null;
+  },
+);
+topbar.insertBefore(ask.element, saveMark);
+
+function openAsk() {
+  if (!editor || currentFile === null) return;
+  const { from, to } = editor.view.state.selection.main;
+  askTarget = { file: currentFile, text: editor.view.state.doc.toString(), from, to };
+  ask.open();
+}
+
+askButton.addEventListener("click", () => (ask.isOpen ? ask.close() : openAsk()));
 
 function destroyEditor() {
   if (savedTimer) clearTimeout(savedTimer);
   savedTimer = null;
-  // No flush here: the tab already shows another document, and an edit sent now would land on it. Typing not yet
-  // sent when the agent repoints the tab is dropped; the file tree flushes before it opens another file.
+  // The place is saved; the typing isn't flushed: the tab already shows another document, and an edit sent now would
+  // land on it. Typing not yet sent when the agent repoints the tab is dropped; the file tree flushes before it opens
+  // another file.
+  savePlace();
+  ask.close();
   editor?.destroy();
   editor = null;
   sync = null;
@@ -82,17 +217,21 @@ function showDocument(state: AppDocumentState<TextDocument>) {
 function build(state: AppDocumentState<TextDocument>) {
   destroyEditor();
   editorArea.textContent = "";
-  const language = languageOf(state.file ?? "");
+  const file = state.file ?? "";
+  const language = languageOf(file);
   const created = createEditor({
     parent: editorArea,
     text: state.document.text,
     language: language.id,
     readOnly: state.problem !== null,
+    vim: vimOn,
+    onAsk: openAsk,
     onTyped() {
       if (savedTimer) clearTimeout(savedTimer);
       savedTimer = null;
       showSave("Unsaved");
       sync?.typed();
+      changes.changed();
     },
     onSave() {
       flushNow();
@@ -108,6 +247,7 @@ function build(state: AppDocumentState<TextDocument>) {
   }, state.document.text);
   documentSync.onRemote = (ranges, author) => {
     if (author?.kind === "agent" || author?.kind === "outside") created.flash(ranges);
+    changes.changed();
   };
   documentSync.onSettled = () => {
     showSave("Saved");
@@ -118,7 +258,16 @@ function build(state: AppDocumentState<TextDocument>) {
   editor = created;
   sync = documentSync;
   documentId = state.documentId;
+  currentFile = state.file ?? null;
   showSave("Saved");
+  restorePlace(created, file);
+  changes.attach(created.view, currentFile);
+  tree.setCurrent(currentFile);
+  if (currentFile !== null) {
+    recent = pushRecent(recent, currentFile);
+    store(RECENT_KEY, JSON.stringify(recent));
+  }
+  recentStrip.show(recent, currentFile);
 }
 
 mirador.onState((state) => {

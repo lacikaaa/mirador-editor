@@ -38,7 +38,9 @@ import {
   type KeyBinding,
 } from "@codemirror/view";
 import { tags } from "@lezer/highlight";
+import { vim } from "@replit/codemirror-vim";
 import type { LanguageId } from "../core/languages.ts";
+import { changeGutter } from "./changes.ts";
 import { fromHost } from "./sync.ts";
 import { detectIndent } from "./indent.ts";
 
@@ -47,6 +49,10 @@ export interface EditorOptions {
   text: string;
   language: LanguageId;
   readOnly: boolean;
+  /** Vim key bindings on. */
+  vim: boolean;
+  /** The key that asks the agent about the selection (ASK_KEY). */
+  onAsk(): void;
   /** A change the user made to the document (not one brought in by the host). */
   onTyped(): void;
   /** Mod-s; the binding returns true, so the browser's save is prevented. */
@@ -60,10 +66,18 @@ export interface EditorOptions {
 export interface Editor {
   view: EditorView;
   setReadOnly(readOnly: boolean): void;
+  setVim(on: boolean): void;
   /** A short highlight that fades. */
   flash(ranges: { from: number; to: number }[]): void;
   destroy(): void;
 }
+
+/**
+ * Asks the agent about the selection. Mirador's shortcuts (web/shortcuts.ts, release/0.18.x) take Mod with K, R, F, J,
+ * B, E, I, backslash, the digits and plus/minus, and Mod-Shift with S, F, R, U, Y, L, X, Space and the arrows. Mod-Shift-A
+ * is free, and CodeMirror binds nothing to it.
+ */
+export const ASK_KEY = "Mod-Shift-a";
 
 /** How long a flash stays before it is cleared. */
 const FLASH_MS = 2500;
@@ -177,6 +191,7 @@ const readOnlyExtension = (readOnly: boolean): Extension => [EditorState.readOnl
 export function createEditor(options: EditorOptions): Editor {
   const languageCompartment = new Compartment();
   const readOnlyCompartment = new Compartment();
+  const vimCompartment = new Compartment();
   const indent = detectIndent(options.text);
   let flashTimer: ReturnType<typeof setTimeout> | null = null;
 
@@ -201,6 +216,10 @@ export function createEditor(options: EditorOptions): Editor {
       search({ top: true }),
       indentUnit.of(indent.unit),
       EditorState.tabSize.of(indent.tabSize),
+      keymap.of([{ key: ASK_KEY, run: () => (options.onAsk(), true), preventDefault: true }]),
+      // Ahead of the other keymaps, as the vim extension asks.
+      vimCompartment.of(options.vim ? vim() : []),
+      changeGutter(),
       keymap.of([
         { key: "Mod-s", run: () => (options.onSave(), true), preventDefault: true },
         ...withoutClaimed([...closeBracketsKeymap, ...defaultKeymap, ...searchKeymap, ...historyKeymap, ...foldKeymap, ...completionKeymap, indentWithTab]),
@@ -233,6 +252,9 @@ export function createEditor(options: EditorOptions): Editor {
     view,
     setReadOnly(readOnly) {
       view.dispatch({ effects: readOnlyCompartment.reconfigure(readOnlyExtension(readOnly)) });
+    },
+    setVim(on) {
+      view.dispatch({ effects: vimCompartment.reconfigure(on ? vim() : []) });
     },
     flash(ranges) {
       view.dispatch({ effects: flash.of(ranges) });

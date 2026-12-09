@@ -214,4 +214,7 @@ These are the same as neo-manuscript's, so the agent's vocabulary matches across
 
 - 2026-12-09: M1 (3465c35, fixes 60116b0) and M2 (1541a64) done. The minified bundle is 1,026,384 bytes (368 kB gzipped), just inside the 1 MiB budget; the largest parts are `@codemirror/view` and the C++, Rust and Java grammars, the first to drop if vim pushes it over.
 - When the agent repoints the tab to another file (`app_open`), typing not yet sent is dropped, not flushed: an edit sent then would land on the new file. The file tree and recent files flush before they call `mirador.open`.
-- M3 and the e2e harness are in progress; tasks and state are in beads (`bd list --tree`, epic `ed-8qp`).
+- M3 done: file tree, change gutter vs HEAD or a tag, "Ask agent" (button and Mod-Shift-A, a key 0.18.x doesn't claim), vim toggle, recent files with per-file cursor and scroll. Storage keys all start with `editor:`.
+- e2e harness and Chromium tests done (`bun run e2e`); WebKit skips on this machine (missing `libicu66`).
+- **Bundle over budget**: 1,166,486 bytes minified (413 kB gzipped) after M3, against the 1 MiB budget; vim, the tree and the gutter added about 144 kB. Provisionally accepted, since the view loads from the local host, not the network; the user decides whether to trim the C++, Rust and Java grammars or raise the budget.
+- Tasks and state are in beads (`bd list --tree`, epic `ed-8qp`).

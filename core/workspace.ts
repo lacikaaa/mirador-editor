@@ -1,0 +1,150 @@
+// New code, no DOM: the file tree's shape, the recent files and remembered places, and the text sent when asking the agent.
+import { lineStarts } from "./document.ts";
+
+// --- File tree --------------------------------------------------------------------------------------------------------
+
+export interface Folder {
+  path: string;
+  folders: Map<string, Folder>;
+  files: string[];
+}
+
+export const nameOf = (path: string) => path.slice(path.lastIndexOf("/") + 1);
+export const parentOf = (path: string) => (path.includes("/") ? path.slice(0, path.lastIndexOf("/")) : "");
+
+/** Whether the file tree hides the path: only `.git` and `node_modules` (anywhere in it) are hidden; dotfiles show. */
+export function isHiddenPath(path: string): boolean {
+  return path.split("/").some((part) => part === ".git" || part === "node_modules");
+}
+
+/** The folders and files of a listing, as a tree. Hidden paths are left out. */
+export function treeOf(paths: string[]): Folder {
+  const root: Folder = { path: "", folders: new Map(), files: [] };
+  const folderAt = (path: string): Folder => {
+    if (path === "") return root;
+    const parent = folderAt(parentOf(path));
+    let folder = parent.folders.get(nameOf(path));
+    if (!folder) parent.folders.set(nameOf(path), (folder = { path, folders: new Map(), files: [] }));
+    return folder;
+  };
+  for (const path of paths) {
+    if (path === "" || isHiddenPath(path)) continue;
+    folderAt(parentOf(path)).files.push(path);
+  }
+  return root;
+}
+
+/** The folders that hold a file, from the top: "a/b/c.ts" gives "a" and "a/b". */
+export function foldersAbove(path: string): string[] {
+  const parts = path.split("/").slice(0, -1);
+  return parts.map((_, index) => parts.slice(0, index + 1).join("/"));
+}
+
+/** Reads a stored JSON list of strings; anything else gives an empty list. */
+export function parseStringList(raw: string | null): string[] {
+  if (raw === null) return [];
+  try {
+    const value: unknown = JSON.parse(raw);
+    return Array.isArray(value) ? value.filter((item): item is string => typeof item === "string") : [];
+  } catch {
+    return [];
+  }
+}
+
+// --- Recent files and places ------------------------------------------------------------------------------------------
+
+export const MAX_RECENT = 8;
+export const MAX_PLACES = 50;
+
+/** The recent list with `path` first, and no more than `max` entries. */
+export function pushRecent(recent: string[], path: string, max = MAX_RECENT): string[] {
+  return [path, ...recent.filter((other) => other !== path)].slice(0, max);
+}
+
+/** Where the cursor and the scroll were in a file. */
+export interface Place {
+  anchor: number;
+  head: number;
+  scroll: number;
+}
+
+const isCount = (value: unknown): value is number => typeof value === "number" && Number.isFinite(value) && value >= 0;
+
+/** Reads the stored places: a JSON list of [path, place] pairs, oldest first. Bad entries are dropped. */
+export function parsePlaces(raw: string | null): [string, Place][] {
+  if (raw === null) return [];
+  let value: unknown;
+  try {
+    value = JSON.parse(raw);
+  } catch {
+    return [];
+  }
+  if (!Array.isArray(value)) return [];
+  const places: [string, Place][] = [];
+  for (const entry of value) {
+    if (!Array.isArray(entry) || entry.length !== 2) continue;
+    const [path, place] = entry as [unknown, Record<string, unknown> | null];
+    if (typeof path !== "string" || !place || typeof place !== "object") continue;
+    if (isCount(place.anchor) && isCount(place.head) && isCount(place.scroll)) places.push([path, { anchor: place.anchor, head: place.head, scroll: place.scroll }]);
+  }
+  return places.slice(-MAX_PLACES);
+}
+
+/** The places with this one set, as the newest; the oldest go when there are more than `cap`. */
+export function rememberPlace(places: [string, Place][], path: string, place: Place, cap = MAX_PLACES): [string, Place][] {
+  return [...places.filter(([other]) => other !== path), [path, place] as [string, Place]].slice(-cap);
+}
+
+// --- Asking the agent -------------------------------------------------------------------------------------------------
+
+/** Selections longer than this many lines aren't quoted in the question. */
+export const MAX_QUOTED_LINES = 80;
+
+/** "line N" or "lines a–b" for the selection `from..to` (the cursor's line when it is empty), with the lines it spans. */
+export function askRange(text: string, from: number, to: number): { range: string; first: number; last: number } {
+  const starts = lineStarts(text);
+  const lineOf = (position: number) => {
+    let low = 0;
+    let high = starts.length - 1;
+    while (low < high) {
+      const middle = (low + high + 1) >> 1;
+      if (starts[middle]! <= position) low = middle;
+      else high = middle - 1;
+    }
+    return low + 1;
+  };
+  const start = Math.max(0, Math.min(from, to));
+  let end = Math.min(text.length, Math.max(from, to));
+  // A selection that ends at the start of a line doesn't take that line in.
+  if (end > start && text[end - 1] === "\n") end--;
+  const first = lineOf(start);
+  const last = Math.max(first, lineOf(end));
+  return { range: first === last ? `line ${first}` : `lines ${first}–${last}`, first, last };
+}
+
+/** The message to the agent: where, the selected text when it is short enough, and the question. */
+export function askPrompt(file: string, text: string, from: number, to: number, question: string): string {
+  const { range, first, last } = askRange(text, from, to);
+  const selected = text.slice(Math.min(from, to), Math.max(from, to));
+  const head = `In ${file} ${range}:`;
+  if (selected.trim() === "" || last - first + 1 > MAX_QUOTED_LINES) return `${head}\n\n${question}`;
+  // A fence longer than any run of backticks in the selection, so the selection can't close it.
+  const longest = Math.max(0, ...(selected.match(/`+/g) ?? []).map((run) => run.length));
+  const fence = "`".repeat(Math.max(3, longest + 1));
+  return `${head}\n\n${fence}\n${selected}\n${fence}\n\n${question}`;
+}
+
+// --- Changes against a ref --------------------------------------------------------------------------------------------
+
+/** The start offsets of the lines that `ranges` touch, in order; with `null`, every line (a new file). */
+export function changedLineStarts(text: string, ranges: { from: number; to: number }[] | null): number[] {
+  const starts = lineStarts(text);
+  if (ranges === null) return text === "" ? [] : starts;
+  const lines = new Set<number>();
+  for (const { from, to } of ranges) {
+    const first = askRange(text, from, from).first;
+    const last = askRange(text, from, Math.max(from, to)).last;
+    for (let line = first; line <= last; line++) lines.add(line);
+  }
+  return [...lines].sort((a, b) => a - b).map((line) => starts[line - 1]!);
+}

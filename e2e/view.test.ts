@@ -84,7 +84,7 @@ for (const setup of browsers) {
     test("shows the file's text and name", async () => {
       const { page, errors } = await session();
       await expect(page.locator(".cm-content").innerText()).resolves.toContain("gamma line");
-      await expect(page.locator(".file").textContent()).resolves.toBe("notes.txt");
+      await expect(page.locator(".topbar .file").textContent()).resolves.toBe("notes.txt");
       expect(errors).toEqual([]);
     }, 30_000);
 
@@ -121,7 +121,8 @@ for (const setup of browsers) {
       await page.keyboard.type(" mine", { delay: 20 });
       expect(harness.ops()).toHaveLength(0);
       await harness.outsideEdit(BASE.replace("delta line", "delta line theirs"));
-      await expect(page.locator(".cm-content").innerText()).resolves.toContain("delta line theirs");
+      // The state reaches the page by long poll, so wait for it rather than read once.
+      expect(await until(async () => (await page.locator(".cm-content").innerText()).includes("delta line theirs"), 3000)).toBe(true);
       await expect(page.locator(".cm-content").innerText()).resolves.toContain("alpha line mine");
       expect(await until(async () => (await harness.text()).includes("alpha line mine"), 5000)).toBe(true);
       const text = await harness.text();

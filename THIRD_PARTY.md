@@ -12,6 +12,10 @@ Files copied from it:
 - `core/diff.ts`
 - `core/document.ts` (`lineAt` and `lineStarts` only)
 - `scripts/build.ts` (the view build and its blob-URL loader)
+- `view/sync.ts`
+- `view/files.ts` (adapted)
+- `view/changes.ts` (adapted)
+- `view/editor.ts` (the flash effect only)
 
 ```
 MIT License
@@ -48,3 +52,7 @@ dependency of `core/diff.ts`, and the view bundles it. Its license text is in `n
 [CodeMirror](https://codemirror.net/) 6 (the `@codemirror/*` packages and `@lezer/*`), MIT License, Copyright (C) 2018-2021 by Marijn
 Haverbeke <marijn@haverbeke.berlin>, Adrian Heine and others. The view bundles it. Each package's license text is in
 `node_modules/@codemirror/<package>/LICENSE` after `bun install`.
+
+## codemirror-vim
+
+[@replit/codemirror-vim](https://github.com/replit/codemirror-vim), MIT License, Copyright (C) 2018-2021 by Marijn Haverbeke and others (the vim mode from CodeMirror 5, ported by Replit).
