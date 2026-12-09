@@ -28,6 +28,7 @@ export class DocumentSync {
   private shadow: string;
   private inFlight: { target: string; timer: ReturnType<typeof setTimeout> } | null = null;
   private sendTimer: ReturnType<typeof setTimeout> | null = null;
+  private disposed = false;
   private latest: AppDocumentState<TextDocument> | null = null;
   onRemote: (ranges: { from: number; to: number }[], author: AppAuthor | null) => void = () => {};
   /** Called whenever the editor and the host come to hold the same text. */
@@ -58,6 +59,15 @@ export class DocumentSync {
   }
 
   /** Sends what the user typed now, as before a build. */
+  /** Stops its timers for good, so an edit for a document no longer shown is never sent. */
+  dispose() {
+    if (this.sendTimer) clearTimeout(this.sendTimer);
+    this.sendTimer = null;
+    if (this.inFlight) clearTimeout(this.inFlight.timer);
+    this.inFlight = null;
+    this.disposed = true;
+  }
+
   flush() {
     if (this.sendTimer) clearTimeout(this.sendTimer);
     this.sendTimer = null;
@@ -65,7 +75,7 @@ export class DocumentSync {
   }
 
   private send() {
-    if (this.inFlight) return;
+    if (this.disposed || this.inFlight) return;
     const text = this.view.state.doc.toString();
     if (text === this.shadow) {
       this.onSettled();

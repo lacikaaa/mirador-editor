@@ -196,6 +196,7 @@ function destroyEditor() {
   // land on it. Typing not yet sent when the agent repoints the tab is dropped; the file tree flushes before it opens
   // another file.
   savePlace();
+  sync?.dispose();
   ask.close();
   editor?.destroy();
   editor = null;

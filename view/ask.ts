@@ -17,8 +17,9 @@ export class AskInput {
         if (question === "") return;
         event.preventDefault();
         this.input.value = "";
-        this.close();
+        // Sent before closing: closing forgets which lines the question is about.
         this.send(question);
+        this.close();
       } else if (event.key === "Escape") {
         event.preventDefault();
         this.close();
