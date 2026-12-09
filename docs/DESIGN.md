@@ -204,7 +204,7 @@ These are the same as neo-manuscript's, so the agent's vocabulary matches across
 
 ## Open questions
 
-1. **Ctrl/⌘+F**: does Mirador's canvas find open alongside CodeMirror's search? Check on a real 0.18.x host at milestone 2.
+None open. (Ctrl/⌘+F, checked 2026-12-09 on a real 0.18.x host: only CodeMirror's search opens.)
 
 ## Follow-ups (later)
 
@@ -219,5 +219,6 @@ These are the same as neo-manuscript's, so the agent's vocabulary matches across
 - **Bundle over budget**: 1,166,486 bytes minified (413 kB gzipped) after M3, against the 1 MiB budget; vim, the tree and the gutter added about 144 kB. The user raised the budget to 1.5 MB.
 - View review (2026-12-09): fixed Ask agent never sending, and an old document's send timer firing after the tab moved on. Open bugs in beads: typing lost when a file opens while an edit is in flight, typing dropped when a problem arrives mid-batch, a refused edit reverted silently, storage lists overwritten across tabs, change-gutter cache.
 - Continued to 78%: the P1 sync bugs are fixed (5dbfee6). Typing waits unsent while `problem` is set; an edit with no state back in 4 s is taken as refused, merged with the host's latest text from where it started and sent again (a host slower than 4 s could then apply it twice; accepted); the file tree and recent files open another file only once the last edit is saved (6 s, else a notice). README written.
-- Next: smoke test on a real 0.18.x Mirador (the user's own runs plugin API 28; Mirador can link a plugin from a folder), the Ctrl/⌘+F check, screenshots, then the P3 bugs in beads.
+- Smoke test on the user's Mirador (plugin API 28), 2026-12-09, plugin linked from the repo folder: `app_open` on a CRLF script, an agent `replace` (flashed, CRLF kept), the user's typing saved in batches after 1.5 s idle, two outside edits merged and flashed, Ctrl/⌘+F opens only the editor's search. As expected without PR #138, the script's mode went from 755 to 600.
+- Next (was: smoke test on a real 0.18.x Mirador (the user's own runs plugin API 28; Mirador can link a plugin from a folder), the Ctrl/⌘+F check, screenshots, then the P3 bugs in beads.
 - Tasks and state are in beads (`bd list --tree`, epic `ed-8qp`).
