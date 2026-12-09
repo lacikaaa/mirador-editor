@@ -152,7 +152,7 @@ These are the same as neo-manuscript's, so the agent's vocabulary matches across
 - **Languages**, bundled because the frame has `connect-src 'none'` and there is no lazy loading:
   - `lang-javascript` (JS, TS, JSX, TSX), `lang-python`, `lang-json`, `lang-markdown`, `lang-html`, `lang-css`, `lang-yaml`, `lang-rust`, `lang-go`, `lang-java`, `lang-sql`, `lang-xml`, `lang-cpp`;
   - plus `legacy-modes` for shell, toml, dockerfile, properties and nginx.
-  - Budget: `dist/view.js` at most **1 MB minified** (about 300 kB gzipped). Measure it at the first build, and trim legacy modes if needed.
+  - Budget: the minified bundle at most **1.5 MB** (raised from 1 MB on 2026-12-09; 1.17 MB after M3). It is our own guideline, not a Mirador limit: the view loads from the local host, so size mostly costs parse time each time the tab opens.
 - **Theme**: follow the `color-scheme` Mirador sets on `:root`, with `light-dark()` CSS variables, as neo-manuscript's `styles.css` does. Don't use `prefers-color-scheme`.
 - **Keys**:
   - default keymap, history, search (Ctrl/⌘+F; check on a real host whether Mirador's canvas find opens as well, and move search to another key if it does), indent with Tab and bracket matching;
@@ -216,7 +216,7 @@ These are the same as neo-manuscript's, so the agent's vocabulary matches across
 - When the agent repoints the tab to another file (`app_open`), typing not yet sent is dropped, not flushed: an edit sent then would land on the new file. The file tree and recent files flush before they call `mirador.open`.
 - M3 done: file tree, change gutter vs HEAD or a tag, "Ask agent" (button and Mod-Shift-A, a key 0.18.x doesn't claim), vim toggle, recent files with per-file cursor and scroll. Storage keys all start with `editor:`.
 - e2e harness and Chromium tests done (`bun run e2e`); WebKit skips on this machine (missing `libicu66`).
-- **Bundle over budget**: 1,166,486 bytes minified (413 kB gzipped) after M3, against the 1 MiB budget; vim, the tree and the gutter added about 144 kB. Provisionally accepted, since the view loads from the local host, not the network; the user decides whether to trim the C++, Rust and Java grammars or raise the budget.
+- **Bundle over budget**: 1,166,486 bytes minified (413 kB gzipped) after M3, against the 1 MiB budget; vim, the tree and the gutter added about 144 kB. The user raised the budget to 1.5 MB.
 - View review (2026-12-09): fixed Ask agent never sending, and an old document's send timer firing after the tab moved on. Open bugs in beads: typing lost when a file opens while an edit is in flight, typing dropped when a problem arrives mid-batch, a refused edit reverted silently, storage lists overwritten across tabs, change-gutter cache.
 - Stopped at 72% of the 5-hour window, per the session rule. Next: the P1 bugs above, then M4 (README, smoke test on a real 0.18.x host, Ctrl/⌘+F check).
 - Tasks and state are in beads (`bd list --tree`, epic `ed-8qp`).
