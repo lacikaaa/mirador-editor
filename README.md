@@ -26,19 +26,15 @@ A Mirador app plugin for quick edits to any text file of the workspace. It sits 
 
 ## Requirements
 
-- Mirador with plugin API 28 or newer (0.18.x and later).
+- Mirador 0.19.0 or newer (plugin API 33). Earlier releases can lose a file's permissions, write back a deleted file or overwrite another program's save; 0.18.x refuses to install the plugin.
 - To install: *Plugins…* in the sidebar, then *Add from git…* with this repository's URL. Mirador installs the newest release tag that its plugin API supports, and builds it with bun.
 
 ## Limits
 
 - Text files only, in UTF-8, up to 1 MB. Binary, non-UTF-8 and lone-CR files are refused with a message.
 - A file with mixed line endings is written with the ending most of its lines use, so the other lines change on the first save.
-- Mirador 0.18.0 and earlier have three file-write bugs, fixed on `release/0.18.x` after 0.18.0 (sodre90/mirador PRs #138, #140, #144):
-  - files are saved with mode 0600, so a script loses its exec bit, and a file loses read access for its group and others;
-  - a file deleted or moved outside Mirador is written back on the next edit;
-  - a save from another program that lands while an edit is being written can be lost.
 - Alt+↑/↓ are left to Mirador, which uses them to switch conversations.
-- One tab per file: switching files drops the undo history.
+- One tab per file: switching files drops the editor's own undo history (Ctrl/⌘+Z). The undo and redo in Mirador's app tab keep working.
 
 ## Development
 

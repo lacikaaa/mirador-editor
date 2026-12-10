@@ -1,5 +1,5 @@
 /**
- * Copied from Mirador release/0.18.x (shared/apps.ts and shared/canvas-document.ts), plugin API 28. Mirador doesn't
+ * Copied from Mirador v0.19.0 (shared/apps.ts and shared/canvas-document.ts), plugin API 33. Mirador doesn't
  * publish these types, so this holds the parts of them the editor uses: the host module's side, and `window.mirador`
  * in the view.
  */
@@ -17,6 +17,14 @@ export interface AppChange {
   /** Free-form; the editor writes "line:N" for each line it changed, in the new text. */
   touched: string[];
   at: number;
+  /** API 29+: the user took it back with the app tab's undo. */
+  undone?: true;
+}
+
+/** API 30+: a document the app opened in the workspace, and when. */
+export interface AppRecentFile {
+  file: string;
+  openedAt: number;
 }
 
 /** The latest task run on a document, as the views show it. */
@@ -53,8 +61,12 @@ export interface AppDocumentState<Document = unknown> {
   lastChange: AppChange | null;
   /** Why the file's content isn't shown: it stopped parsing after an edit made outside Mirador, or the file can't be reached. */
   problem: string | null;
-  /** Not on released 0.18.x (sodre90/mirador PR #140): set when the problem is reaching the file, not what it holds. */
+  /** Set when the problem is reaching the file, not what it holds (PR #140). */
   fileProblem?: FileProblem;
+  /** The latest changes, the oldest first, with those the user took back, for the app tab's history (undo and redo). */
+  history: AppChange[];
+  /** The last documents the app opened in the workspace, newest first. */
+  recentFiles?: AppRecentFile[];
   task: AppTaskState | null;
 }
 
@@ -145,6 +157,6 @@ export interface MiradorBridge<Document = unknown> {
   /** Starts one of the app's tasks. */
   run(task: string): void;
   stopTask(): void;
-  /** API 33 and later, not on 0.18.x: tells the agent what is selected. Feature-detect it: `"select" in window.mirador`. */
-  select?(selection: unknown): void;
+  /** Tells the agent what is selected, in the app's own words (null for nothing); `app_state` and `prompt` quote it. */
+  select(selection: string | null): void;
 }

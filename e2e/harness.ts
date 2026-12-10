@@ -35,6 +35,8 @@ export interface Harness {
   readsAt(): string[];
   /** Applies an operation as the agent would. */
   agentApply(operation: unknown): Promise<void>;
+  /** Takes back the latest change not yet taken back, as the app tab's undo does on Mirador 0.19: its inverse, applied as "you". */
+  undo(): Promise<void>;
   /** The operations the view sent through `mirador.apply`, in order. */
   ops(): unknown[];
   /** What the view's operations were applied to, in order: the file's path from the workspace. */
@@ -113,6 +115,10 @@ export async function startHarness(name: string, content: string, { port = 0 }: 
 
   let document: TextDocument = host.parse(content);
   let lastChange: AppChange | null = null;
+  /** Every change, with the inverse the host keeps for undo. */
+  let history: (AppChange & { inverse: unknown })[] = [];
+  const kept = () => history.findLast((change) => !change.undone) ?? null;
+  const publicChange = ({ inverse: _inverse, ...change }: AppChange & { inverse: unknown }): AppChange => change;
   let problem: string | null = null;
   let fileProblem: "gone" | "unreadable" | undefined;
   let documentId = 1;
@@ -140,6 +146,7 @@ export async function startHarness(name: string, content: string, { port = 0 }: 
     gitChange,
     document,
     lastChange,
+    history: history.slice(-50).map(publicChange),
     problem,
     ...(fileProblem ? { fileProblem } : {}),
     task: null,
@@ -153,6 +160,7 @@ export async function startHarness(name: string, content: string, { port = 0 }: 
     const applied = host.apply(document, operation, author);
     document = applied.document;
     lastChange = { seq: ++seq, author, summary: applied.summary, touched: applied.touched ?? [], at: Date.now() };
+    history.push({ ...lastChange, inverse: applied.inverse });
     await writeFile(file, host.serialize(document));
     changed();
   };
@@ -217,6 +225,7 @@ export async function startHarness(name: string, content: string, { port = 0 }: 
         }
         documentId++;
         lastChange = null;
+        history = [];
         filesChange++;
         changed();
         return new Response("ok");
@@ -237,6 +246,7 @@ export async function startHarness(name: string, content: string, { port = 0 }: 
       await writeFile(file, raw);
       document = host.parse(raw);
       lastChange = { seq: ++seq, author: { kind: "outside" }, summary: "Changed outside Mirador", touched: [], at: Date.now() };
+      history.push({ ...lastChange, inverse: null });
       changed();
     },
     async addFile(path, content) {
@@ -263,6 +273,18 @@ export async function startHarness(name: string, content: string, { port = 0 }: 
       changed();
     },
     agentApply: (operation) => apply(operation, { kind: "agent", conversationId: "c", turnSeq: 1 }),
+    async undo() {
+      const change = kept();
+      if (!change || change.inverse === null) throw new Error("nothing to undo");
+      const applied = host.apply(document, change.inverse, { kind: "you" });
+      document = applied.document;
+      change.undone = true;
+      change.inverse = applied.inverse;
+      const latest = kept();
+      lastChange = latest && publicChange(latest);
+      await writeFile(file, host.serialize(document));
+      changed();
+    },
     ops: () => ops,
     appliedTo: () => appliedTo,
     setApplyDelay(ms) {

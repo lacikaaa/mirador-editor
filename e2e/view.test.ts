@@ -272,6 +272,20 @@ for (const setup of browsers) {
       }
     }, 30_000);
 
+    test("the app tab's undo (Mirador 0.19) takes the agent's change back in the editor, keeping unsent typing", async () => {
+      const { harness, page } = await session();
+      await harness.agentApply({ op: "replace", find: "gamma line", with: "gamma line by agent" });
+      await page.locator(".cm-line", { hasText: "gamma line by agent" }).waitFor({ timeout: 5000 });
+      await endOfFirstLine(page);
+      await page.keyboard.type(" mine", { delay: 20 });
+      await harness.undo();
+      expect(await until(async () => !(await page.locator(".cm-content").innerText()).includes("by agent"), 5000)).toBe(true);
+      await expect(page.locator(".cm-content").innerText()).resolves.toContain("alpha line mine");
+      await page.keyboard.press(`${setup.mod}+S`);
+      expect(await until(async () => (await harness.text()) === BASE.replace("alpha line", "alpha line mine"), 5000)).toBe(true);
+      expect(harness.ops()).toHaveLength(1);
+    }, 30_000);
+
     test("Ask agent sends the question with the lines it is about", async () => {
       const { harness, page } = await session();
       await endOfFirstLine(page);

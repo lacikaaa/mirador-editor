@@ -12,10 +12,10 @@ Let the user make quick edits to a workspace file right beside the agent convers
 - No multi-cursor collaboration between people. The agent's changes do merge live, though.
 - No embedded VS Code or code-server. The spike showed that needs core Mirador work: a reverse proxy on its own origin, auth, a frame without a sandbox, and remote tunnelling. That is 2–3 weeks of work, and it is out of scope here.
 
-## Target: Mirador 0.18.x, plugin API 28
+## Target: Mirador 0.19.0, plugin API 33 (was 0.18.x, API 28)
 
-- `plugin.json` declares `"api": 28`. Mirador loads any plugin whose `api` is at most its own, so the same release also runs on newer Mirador (main is at API 33).
-- On 0.18.x, these are **not available**, so the editor must not rely on them:
+- **Changed 2026-12-10**: `plugin.json` declares `"api": 33`, so Mirador 0.18.x refuses to install it. There is no 0.18.x release with the write fixes (#138, #140, #144); v0.19.0 (2026-12-09) is the first that has them, and it speaks API 33. Mirador loads any plugin whose `api` is at most its own. Between API 28 and 33 nothing the editor uses changed; the additions are listed below. This section was written against 0.18.x; its file references are to `release/0.18.x`.
+- API 29-33 add, all in 0.19.0: the app tab's **undo and redo** (the host applies a change's `inverse` as `you`, marks the change `undone`, and the state carries `history`; `lastChange` is the latest change not taken back), the change log kept across host restarts, `recentFiles` (API 30), a `guide` in plugin.json (API 32) and `mirador.select` (API 33). Not used yet:
   - `mirador.select` (API 33), which tells the agent what is selected;
   - `recentFiles` in the state (API 30);
   - a `guide` in plugin.json (API 32).
@@ -200,7 +200,7 @@ These are the same as neo-manuscript's, so the agent's vocabulary matches across
 - **Long files**: `describe` lists 1,000 lines, then asks the agent to read the file. No range task (tasks take no arguments).
 - **Ask-the-agent key**: not Ctrl/⌘+K (the command palette); an "Ask agent" button and Ctrl/⌘+Shift+A, which 0.18.x doesn't claim (decided at milestone 3).
 - **Tabs**: a recent-files strip with per-file cursor and scroll; undo history is lost on a switch.
-- **Undo of the agent's changes**: left to Mirador's checkpoints and Changes view on 0.18.x. Main has host undo and redo, which would conflict with CodeMirror's local history; decide when targeting main.
+- **Undo of the agent's changes** (2026-12-10, targeting 0.19.0): the app tab's undo and redo. They reach the view as a new document like any other change and are merged around unsent typing; CodeMirror's Ctrl/⌘+Z stays local and undoes only the user's own typing, because changes from the host are not added to its history. An e2e test covers an undo of the agent's change while typing is pending.
 - **Storage**: every key starts with `editor:` (recent files, places, open folders, vim, the Changes ref). `mirador.storage` is shared by every editor tab of the workspace, so each write re-reads the stored list and changes only this tab's entry.
 - **Typing and repointed tabs**: when the agent repoints the tab to another file (`app_open`), typing not yet sent is dropped, not flushed, because an edit sent then would land on the new file. The file tree and recent files flush first, and open the other file only once the last edit is saved (up to 6 s, else a notice and no switch).
 - **Refused edits**: typing waits unsent while `problem` is set. An edit with no state back in 4 s is taken as refused, merged with the host's latest text from where it started and sent again. A host slower than 4 s could then apply it twice; accepted.
