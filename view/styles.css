@@ -6,7 +6,8 @@
   --border: light-dark(#e3e3e8, #2c2d32);
   --accent: light-dark(#2f6bd8, #7aa7ff);
   --selection: light-dark(#cfe0fb, #2f4670);
-  --active-line: light-dark(#f3f4f8, #1f2126);
+  /* Translucent: the cursor's line sits over the selection layer, and an opaque colour would hide the selection there. */
+  --active-line: light-dark(rgba(60, 80, 160, 0.07), rgba(255, 255, 255, 0.035));
   --gutter-bg: light-dark(#f6f6f8, #1b1c20);
   --flash: light-dark(#fff1a8, #4d4420);
   --warning: light-dark(#9a6700, #e3b341);

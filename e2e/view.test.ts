@@ -328,6 +328,17 @@ for (const setup of browsers) {
       await expect(page.locator(".recent-file.current").textContent()).resolves.toBe("other.txt");
     }, 30_000);
 
+    test("a selection stays visible on the cursor's line (the active line is see-through)", async () => {
+      const { page } = await session();
+      await endOfFirstLine(page);
+      await page.keyboard.press("Shift+ArrowDown");
+      const active = await page.locator(".cm-activeLine").evaluate((node) => getComputedStyle(node).backgroundColor);
+      const alpha = Number(/rgba?\(([^)]+)\)/.exec(active)?.[1]?.split(",")[3] ?? "1");
+      expect(alpha).toBeLessThan(0.2);
+      // The selection layer is drawn on the next frame.
+      expect(await until(async () => (await page.locator(".cm-selectionBackground").count()) > 0, 3000)).toBe(true);
+    }, 30_000);
+
     test("the color scheme changes the editor background", async () => {
       const { page } = await session();
       const background = () => page.locator(".cm-editor").evaluate((node) => getComputedStyle(node).backgroundColor);
