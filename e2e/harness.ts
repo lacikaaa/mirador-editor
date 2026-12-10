@@ -45,6 +45,8 @@ export interface Harness {
   setApplyDelay(ms: number): void;
   /** The texts the view sent through `mirador.prompt`. */
   prompts(): string[];
+  /** What the view reported through `mirador.select`, in order. */
+  selections(): (string | null)[];
   stop(): Promise<void>;
 }
 
@@ -101,6 +103,7 @@ const BRIDGE = `
     changedSince() { return Promise.resolve([]); },
     run() {},
     stopTask() {},
+    select(selection) { fetch("/select", { method: "POST", body: JSON.stringify({ selection }) }); },
     storage,
   };
   poll();
@@ -135,6 +138,9 @@ export async function startHarness(name: string, content: string, { port = 0 }: 
   const appliedTo: string[] = [];
   let applyDelay = 0;
   const prompts: string[] = [];
+  const selections: (string | null)[] = [];
+  /** The app's recently opened files in the workspace, newest first, as Mirador 0.19 keeps them. */
+  let recentFiles: { file: string; openedAt: number }[] = [{ file: relative(folder, file), openedAt: Date.now() }];
   const view = await readFile(join(import.meta.dir, "..", "dist", "view.js"), "utf8");
 
   const state = (): AppDocumentState<TextDocument> => ({
@@ -147,6 +153,7 @@ export async function startHarness(name: string, content: string, { port = 0 }: 
     document,
     lastChange,
     history: history.slice(-50).map(publicChange),
+    recentFiles,
     problem,
     ...(fileProblem ? { fileProblem } : {}),
     task: null,
@@ -190,6 +197,10 @@ export async function startHarness(name: string, content: string, { port = 0 }: 
           return new Response((error as Error).message, { status: 400 });
         }
       }
+      if (url.pathname === "/select") {
+        selections.push(((await request.json()) as { selection: string | null }).selection);
+        return new Response("ok");
+      }
       if (url.pathname === "/prompt") {
         prompts.push(((await request.json()) as { text: string }).text);
         return new Response("ok");
@@ -224,6 +235,7 @@ export async function startHarness(name: string, content: string, { port = 0 }: 
           return new Response((error as Error).message, { status: 400 });
         }
         documentId++;
+        recentFiles = [{ file: path, openedAt: Date.now() }, ...recentFiles.filter((recent) => recent.file !== path)].slice(0, 20);
         lastChange = null;
         history = [];
         filesChange++;
@@ -291,6 +303,7 @@ export async function startHarness(name: string, content: string, { port = 0 }: 
       applyDelay = ms;
     },
     prompts: () => prompts,
+    selections: () => selections,
     async stop() {
       await server.stop(true);
       await rm(folder, { recursive: true, force: true });

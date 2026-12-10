@@ -1,6 +1,6 @@
 import type { TextDocument } from "../core/document.ts";
 import { languageOf } from "../core/languages.ts";
-import { askPrompt, MAX_RECENT, parsePlaces, parseStringList, pushRecent, rememberPlace } from "../core/workspace.ts";
+import { askPrompt, MAX_RECENT, parsePlaces, rememberPlace, selectionReport } from "../core/workspace.ts";
 import type { AppDocumentState, MiradorBridge } from "../host/api.ts";
 import { AskInput } from "./ask.ts";
 import { ChangeMarks } from "./changes.ts";
@@ -13,7 +13,6 @@ import { DocumentSync } from "./sync.ts";
 
 const mirador = (window as unknown as { mirador: MiradorBridge<TextDocument> }).mirador;
 
-const RECENT_KEY = "editor:recent";
 const PLACES_KEY = "editor:places";
 const VIM_KEY = "editor:vim";
 
@@ -68,7 +67,12 @@ let notice: string | null = null;
 let noticeTimer: ReturnType<typeof setTimeout> | null = null;
 let savedTimer: ReturnType<typeof setTimeout> | null = null;
 let vimOn = mirador.storage.getItem(VIM_KEY) === "on";
-let recent = parseStringList(mirador.storage.getItem(RECENT_KEY)).slice(0, MAX_RECENT);
+/** What `mirador.select` last told Mirador; undefined before the first report for this document. */
+let reportedSelection: string | null | undefined;
+let selectTimer: ReturnType<typeof setTimeout> | null = null;
+/** What the recent strip shows now, so a state that changes nothing in it doesn't redraw it. */
+let recentShown = "";
+const SELECT_AFTER_MS = 200;
 let places = parsePlaces(mirador.storage.getItem(PLACES_KEY));
 /** What the "Ask agent" question is about, taken when the input opens. */
 let askTarget: { file: string; text: string; from: number; to: number } | null = null;
@@ -180,7 +184,12 @@ const ask = new AskInput(
     editor?.view.focus();
     if (!target) return;
     flushNow();
-    mirador.prompt(askPrompt(target.file, target.text, target.from, target.to, question)).then(
+    // Mirador quotes the selection it was last told of above the question, so it must be this one.
+    if (selectTimer) clearTimeout(selectTimer);
+    selectTimer = null;
+    reportedSelection = target.from === target.to ? null : selectionReport(target.text, target.from, target.to);
+    mirador.select(reportedSelection);
+    mirador.prompt(askPrompt(target.text, target.from, target.to, question)).then(
       () => showNotice(null),
       (error: Error) => showNotice(`The question wasn't sent: ${(error as Error).message}`),
     );
@@ -252,6 +261,7 @@ function build(state: AppDocumentState<TextDocument>) {
     onBlur: flushNow,
     onCursor(line, column) {
       cursorLabel.textContent = `Ln ${line}, Col ${column}`;
+      reportSelection();
     },
   });
   const documentSync = new DocumentSync(created.view, (operation) => mirador.apply(operation), state.document.text);
@@ -274,11 +284,38 @@ function build(state: AppDocumentState<TextDocument>) {
   restorePlace(created, file);
   changes.attach(created.view, currentFile);
   tree.setCurrent(currentFile);
-  if (currentFile !== null) {
-    recent = pushRecent(parseStringList(mirador.storage.getItem(RECENT_KEY)).slice(0, MAX_RECENT), currentFile);
-    store(RECENT_KEY, JSON.stringify(recent));
-  }
-  recentStrip.show(recent, currentFile);
+  reportedSelection = undefined;
+  reportSelection(true);
+}
+
+/**
+ * Tells Mirador what is selected, so the agent sees it in `app_state` and the view's messages quote it. Sent 200 ms
+ * after the selection settles, or at once; only when it changed.
+ */
+function reportSelection(now = false) {
+  if (selectTimer) clearTimeout(selectTimer);
+  selectTimer = null;
+  const report = () => {
+    if (!editor) return;
+    const { from, to } = editor.view.state.selection.main;
+    const selection = from === to ? null : selectionReport(editor.view.state.doc.toString(), from, to);
+    if (selection === reportedSelection) return;
+    reportedSelection = selection;
+    mirador.select(selection);
+  };
+  if (now) report();
+  else selectTimer = setTimeout(report, SELECT_AFTER_MS);
+}
+
+/** The strip of recent files, from Mirador's own list (the app's last opened files in the workspace, newest first). */
+function showRecent(state: AppDocumentState<TextDocument>) {
+  const files = (state.recentFiles ?? []).map(({ file }) => file);
+  if (currentFile !== null && !files.includes(currentFile)) files.unshift(currentFile);
+  const shown = JSON.stringify([files.slice(0, MAX_RECENT), currentFile]);
+  // Every state passes here, the answer to each batch of typing too: redrawing the chips then could eat a click.
+  if (shown === recentShown) return;
+  recentShown = shown;
+  recentStrip.show(files.slice(0, MAX_RECENT), currentFile);
 }
 
 mirador.onState((state) => {
@@ -292,6 +329,7 @@ mirador.onState((state) => {
   }
   showProblem(state.problem);
   showDocument(state);
+  showRecent(state);
 });
 
 window.addEventListener("pagehide", flushNow);

@@ -7,5 +7,6 @@
   "description": "Quick edits to any text file of the workspace, right beside the conversation. The agent sees your edits and its own changes merge in live; heavy work still goes to your IDE.",
   "tagline": "Quick edits to a workspace file beside the chat, with the agent's changes merging in live.",
   "app": { "host": "host/host.ts", "view": "dist/view.js" },
+  "guide": "GUIDE.md",
   "build": "bun install --frozen-lockfile && bun run build"
 }

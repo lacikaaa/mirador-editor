@@ -11,9 +11,10 @@ A Mirador app plugin for quick edits to any text file of the workspace. It sits 
 ## Features
 
 - CodeMirror 6 with the bundled languages: JavaScript, TypeScript, JSX and TSX, Python, JSON, Markdown, HTML, CSS, YAML, Rust, Go, Java, SQL, XML, C and C++, plus shell, TOML, Dockerfile, properties and nginx
-- A file tree of the workspace, and a strip of recently opened files, each with its cursor and scroll position
+- A file tree of the workspace, and a strip of recently opened files (yours and the agent's), each with its cursor and scroll position
 - A change gutter that marks lines changed against `HEAD`, or against a tag you pick
-- "Ask agent" (Ctrl/⌘+Shift+A) sends the agent a question about the current file and lines
+- The agent sees what you have selected. "Ask agent" (Ctrl/⌘+Shift+A) sends it a question about the selection, or about the cursor's line
+- A guide for the agent (`GUIDE.md`) on how its edits meet your typing
 - Optional vim mode
 - Saving after 1.5 s of idle, on blur, and on Ctrl/⌘+S
 - A problem banner when the file stops parsing after an outside edit; the editor is read-only until the problem clears

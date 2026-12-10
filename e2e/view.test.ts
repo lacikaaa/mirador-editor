@@ -286,16 +286,46 @@ for (const setup of browsers) {
       expect(harness.ops()).toHaveLength(1);
     }, 30_000);
 
-    test("Ask agent sends the question with the lines it is about", async () => {
+    test("Ask agent with a bare cursor names its line", async () => {
       const { harness, page } = await session();
       await endOfFirstLine(page);
       await page.locator("button", { hasText: "Ask agent" }).click();
       await page.locator(".ask-input").fill("what does this do?");
       await page.locator(".ask-input").press("Enter");
       expect(await until(() => harness.prompts().length === 1, 3000)).toBe(true);
-      const [prompt] = harness.prompts();
-      expect(prompt).toContain("line 1");
-      expect(prompt).toContain("what does this do?");
+      expect(harness.prompts()[0]).toBe("On line 1: what does this do?");
+    }, 30_000);
+
+    test("a selection is reported to Mirador (mirador.select), and a bare cursor clears it", async () => {
+      const { harness, page } = await session();
+      await endOfFirstLine(page);
+      await page.keyboard.press("Shift+Home");
+      expect(await until(() => harness.selections().at(-1) === "Line 1:\nalpha line", 3000)).toBe(true);
+      await page.keyboard.press("End");
+      expect(await until(() => harness.selections().at(-1) === null, 3000)).toBe(true);
+    }, 30_000);
+
+    test("Ask agent with a selection sends the question alone, after reporting the selection Mirador quotes", async () => {
+      const { harness, page } = await session();
+      await endOfFirstLine(page);
+      await page.keyboard.press("Shift+Home");
+      await page.locator("button", { hasText: "Ask agent" }).click();
+      await page.locator(".ask-input").fill("what is this?");
+      await page.locator(".ask-input").press("Enter");
+      expect(await until(() => harness.prompts().length === 1, 3000)).toBe(true);
+      expect(harness.prompts()[0]).toBe("what is this?");
+      expect(await until(() => harness.selections().at(-1) === "Line 1:\nalpha line", 3000)).toBe(true);
+    }, 30_000);
+
+    test("the recent strip shows Mirador's recent files, the open one first", async () => {
+      const { harness, page } = await session();
+      await harness.addFile("other.txt", "other\n");
+      const row = page.locator('.file-row[data-path="other.txt"]');
+      await row.waitFor({ timeout: 5000 });
+      await row.click();
+      await page.locator(".topbar .file", { hasText: "other.txt" }).waitFor({ timeout: 10_000 });
+      expect(await until(async () => (await page.locator(".recent-file").allTextContents()).join(",") === "other.txt,notes.txt", 3000)).toBe(true);
+      await expect(page.locator(".recent-file.current").textContent()).resolves.toBe("other.txt");
     }, 30_000);
 
     test("the color scheme changes the editor background", async () => {

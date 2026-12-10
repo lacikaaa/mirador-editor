@@ -56,11 +56,6 @@ export function parseStringList(raw: string | null): string[] {
 export const MAX_RECENT = 8;
 export const MAX_PLACES = 50;
 
-/** The recent list with `path` first, and no more than `max` entries. */
-export function pushRecent(recent: string[], path: string, max = MAX_RECENT): string[] {
-  return [path, ...recent.filter((other) => other !== path)].slice(0, max);
-}
-
 /** Where the cursor and the scroll were in a file. */
 export interface Place {
   anchor: number;
@@ -97,9 +92,6 @@ export function rememberPlace(places: [string, Place][], path: string, place: Pl
 
 // --- Asking the agent -------------------------------------------------------------------------------------------------
 
-/** Selections longer than this many lines aren't quoted in the question. */
-export const MAX_QUOTED_LINES = 80;
-
 /** "line N" or "lines a–b" for the selection `from..to` (the cursor's line when it is empty), with the lines it spans. */
 export function askRange(text: string, from: number, to: number): { range: string; first: number; last: number } {
   const starts = lineStarts(text);
@@ -122,16 +114,23 @@ export function askRange(text: string, from: number, to: number): { range: strin
   return { range: first === last ? `line ${first}` : `lines ${first}–${last}`, first, last };
 }
 
-/** The message to the agent: where, the selected text when it is short enough, and the question. */
-export function askPrompt(file: string, text: string, from: number, to: number, question: string): string {
-  const { range, first, last } = askRange(text, from, to);
-  const selected = text.slice(Math.min(from, to), Math.max(from, to));
-  const head = `In ${file} ${range}:`;
-  if (selected.trim() === "" || last - first + 1 > MAX_QUOTED_LINES) return `${head}\n\n${question}`;
-  // A fence longer than any run of backticks in the selection, so the selection can't close it.
-  const longest = Math.max(0, ...(selected.match(/`+/g) ?? []).map((run) => run.length));
-  const fence = "`".repeat(Math.max(3, longest + 1));
-  return `${head}\n\n${fence}\n${selected}\n${fence}\n\n${question}`;
+/**
+ * What is selected, for `mirador.select`: "Line N:" or "Lines a–b:", then the selected text. Null when nothing is
+ * selected (a bare cursor). Mirador shows it to the agent in `app_state`, quotes it in the view's messages, and cuts it
+ * at 4,000 characters.
+ */
+export function selectionReport(text: string, from: number, to: number): string | null {
+  if (from === to) return null;
+  const { range } = askRange(text, from, to);
+  return `${range[0]!.toUpperCase()}${range.slice(1)}:\n${text.slice(Math.min(from, to), Math.max(from, to))}`;
+}
+
+/**
+ * The question for `mirador.prompt`. With a selection, the question alone: Mirador quotes the selection reported with
+ * `mirador.select` above it. With a bare cursor, its line says where.
+ */
+export function askPrompt(text: string, from: number, to: number, question: string): string {
+  return from === to ? `On ${askRange(text, from, to).range}: ${question}` : question;
 }
 
 // --- Changes against a ref --------------------------------------------------------------------------------------------

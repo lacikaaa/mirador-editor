@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import {
-  askPrompt, askRange, changedLineStarts, foldersAbove, isHiddenPath, parsePlaces, parseStringList, pushRecent, rememberPlace, treeOf,
+  askPrompt, askRange, changedLineStarts, foldersAbove, isHiddenPath, parsePlaces, parseStringList, rememberPlace, selectionReport, treeOf,
 } from "../core/workspace.ts";
 
 test("only .git and node_modules are hidden; dotfiles show", () => {
@@ -30,12 +30,6 @@ test("parseStringList survives bad storage", () => {
   expect(parseStringList("not json")).toEqual([]);
   expect(parseStringList('{"a":1}')).toEqual([]);
   expect(parseStringList('["a",1,"b",null]')).toEqual(["a", "b"]);
-});
-
-test("pushRecent puts the path first, without a repeat, up to eight", () => {
-  expect(pushRecent(["a", "b", "c"], "b")).toEqual(["b", "a", "c"]);
-  const many = ["1", "2", "3", "4", "5", "6", "7", "8"];
-  expect(pushRecent(many, "9")).toEqual(["9", "1", "2", "3", "4", "5", "6", "7"]);
 });
 
 test("rememberPlace replaces a file's place and drops the oldest past the cap", () => {
@@ -70,21 +64,18 @@ test("askRange: cursor line, single line, several lines, trailing newline", () =
   expect(askRange("", 0, 0).range).toBe("line 1");
 });
 
-test("askPrompt quotes the selection", () => {
-  expect(askPrompt("a.ts", text, 4, 7, "why?")).toBe("In a.ts line 2:\n\n```\ntwo\n```\n\nwhy?");
+test("selectionReport names the lines and gives the text; a bare cursor is nothing", () => {
+  expect(selectionReport(text, 4, 7)).toBe("Line 2:\ntwo");
+  expect(selectionReport(text, 10, 1)).toBe("Lines 1–3:\nne\ntwo\nth");
+  expect(selectionReport(text, 5, 5)).toBeNull();
+  // Ending at the start of a line doesn't take that line in; a lone line break is its line.
+  expect(selectionReport(text, 4, 8)).toBe("Line 2:\ntwo\n");
+  expect(selectionReport(text, 3, 4)).toBe("Line 1:\n\n");
 });
 
-test("askPrompt omits an empty selection and a long one", () => {
-  expect(askPrompt("a.ts", text, 5, 5, "why?")).toBe("In a.ts line 2:\n\nwhy?");
-  const long = Array.from({ length: 81 }, (_, i) => `l${i}`).join("\n");
-  expect(askPrompt("a.ts", long, 0, long.length, "why?")).toBe("In a.ts lines 1–81:\n\nwhy?");
-  const ok = Array.from({ length: 80 }, (_, i) => `l${i}`).join("\n");
-  expect(askPrompt("a.ts", ok, 0, ok.length, "why?")).toContain("```\nl0");
-});
-
-test("askPrompt uses a longer fence when the selection has backticks", () => {
-  const code = "```js\nx\n```";
-  expect(askPrompt("a.md", code, 0, code.length, "q")).toBe(`In a.md lines 1–3:\n\n\`\`\`\`\n${code}\n\`\`\`\`\n\nq`);
+test("askPrompt: the question alone with a selection (Mirador quotes it), the cursor's line without", () => {
+  expect(askPrompt(text, 4, 7, "why?")).toBe("why?");
+  expect(askPrompt(text, 5, 5, "why?")).toBe("On line 2: why?");
 });
 
 test("changedLineStarts marks the lines the ranges touch", () => {
