@@ -125,6 +125,12 @@ export function selectionReport(text: string, from: number, to: number): string 
   return `${range[0]!.toUpperCase()}${range.slice(1)}:\n${text.slice(Math.min(from, to), Math.max(from, to))}`;
 }
 
+/** `file#L12` for a selection within one line, `file#L12-20` for several: the lines are those `askRange` counts. */
+export function selectionReference(file: string, text: string, from: number, to: number): string {
+  const { first, last } = askRange(text, from, to);
+  return first === last ? `${file}#L${first}` : `${file}#L${first}-${last}`;
+}
+
 /**
  * The question for `mirador.prompt`. With a selection, the question alone: Mirador quotes the selection reported with
  * `mirador.select` above it. With a bare cursor, its line says where.

@@ -14,6 +14,7 @@ A Mirador app plugin for quick edits to any text file of the workspace. It sits 
 - A file tree of the workspace, and a strip of recently opened files (yours and the agent's), each with its cursor and scroll position
 - A change gutter that marks lines changed against `HEAD`, or against a tag you pick
 - The agent sees what you have selected. "Ask agent" (Ctrl/⌘+Shift+A) sends it a question about the selection, or about the cursor's line
+- A small toolbar appears next to a selection: **Ask agent** (the question box opens right there), **Copy reference** (`path#L12` or `path#L12-20`) and **Copy text**
 - A guide for the agent (`GUIDE.md`) on how its edits meet your typing
 - Optional vim mode
 - Saving after 1.5 s of idle, on blur, and on Ctrl/⌘+S

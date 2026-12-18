@@ -41,6 +41,7 @@ import { tags } from "@lezer/highlight";
 import { vim } from "@replit/codemirror-vim";
 import type { LanguageId } from "../core/languages.ts";
 import { changeGutter } from "./changes.ts";
+import { selectionBar, type SelectionBarContent } from "./selection-bar.ts";
 import { fromHost } from "./sync.ts";
 import { detectIndent } from "./indent.ts";
 
@@ -61,6 +62,8 @@ export interface EditorOptions {
   onBlur(): void;
   /** The cursor moved; both are 1-based. */
   onCursor(line: number, column: number): void;
+  /** Makes the bar that floats next to a non-empty selection; without it, there is none. */
+  selectionBar?(view: EditorView): SelectionBarContent;
 }
 
 export interface Editor {
@@ -227,6 +230,7 @@ export function createEditor(options: EditorOptions): Editor {
       syntaxHighlighting(highlightStyle),
       theme,
       flashField,
+      options.selectionBar ? selectionBar(options.selectionBar) : [],
       languageCompartment.of(languageExtension(options.language)),
       readOnlyCompartment.of(readOnlyExtension(options.readOnly)),
       EditorView.updateListener.of((update) => {

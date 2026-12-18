@@ -1,13 +1,16 @@
 import type { TextDocument } from "../core/document.ts";
 import { languageOf } from "../core/languages.ts";
-import { askPrompt, MAX_RECENT, parsePlaces, rememberPlace, selectionReport } from "../core/workspace.ts";
+import { askPrompt, MAX_RECENT, parsePlaces, rememberPlace, selectionReference, selectionReport } from "../core/workspace.ts";
 import type { AppDocumentState, MiradorBridge } from "../host/api.ts";
+import type { EditorView } from "@codemirror/view";
 import { AskInput } from "./ask.ts";
 import { ChangeMarks } from "./changes.ts";
+import { copyToClipboard } from "./clipboard.ts";
 import { createEditor, type Editor } from "./editor.ts";
 import { FileTree } from "./files.ts";
 import { detectIndent } from "./indent.ts";
 import { RecentStrip } from "./recent.ts";
+import { hideSelectionBar } from "./selection-bar.ts";
 import css from "./styles.css" with { type: "text" };
 import { DocumentSync } from "./sync.ts";
 
@@ -74,8 +77,14 @@ let selectTimer: ReturnType<typeof setTimeout> | null = null;
 let recentShown = "";
 const SELECT_AFTER_MS = 200;
 let places = parsePlaces(mirador.storage.getItem(PLACES_KEY));
-/** What the "Ask agent" question is about, taken when the input opens. */
-let askTarget: { file: string; text: string; from: number; to: number } | null = null;
+/** What a question to the agent is about, taken when its input opens. */
+interface AskTarget {
+  file: string;
+  text: string;
+  from: number;
+  to: number;
+}
+let askTarget: AskTarget | null = null;
 
 const tree = new FileTree({ mirador, onOpen: (path) => void openFile(path) });
 body.prepend(tree.element);
@@ -177,22 +186,26 @@ async function openFile(path: string) {
   }
 }
 
+/** Sends a question about `target`: both inputs (the top bar's and the selection bar's) end here. */
+function sendQuestion(target: AskTarget, question: string) {
+  flushNow();
+  // Mirador quotes the selection it was last told of above the question, so it must be this one.
+  if (selectTimer) clearTimeout(selectTimer);
+  selectTimer = null;
+  reportedSelection = target.from === target.to ? null : selectionReport(target.text, target.from, target.to);
+  mirador.select(reportedSelection);
+  mirador.prompt(askPrompt(target.text, target.from, target.to, question)).then(
+    () => showNotice(null),
+    (error: Error) => showNotice(`The question wasn't sent: ${(error as Error).message}`),
+  );
+}
+
 const ask = new AskInput(
   (question) => {
     const target = askTarget;
     askTarget = null;
     editor?.view.focus();
-    if (!target) return;
-    flushNow();
-    // Mirador quotes the selection it was last told of above the question, so it must be this one.
-    if (selectTimer) clearTimeout(selectTimer);
-    selectTimer = null;
-    reportedSelection = target.from === target.to ? null : selectionReport(target.text, target.from, target.to);
-    mirador.select(reportedSelection);
-    mirador.prompt(askPrompt(target.text, target.from, target.to, question)).then(
-      () => showNotice(null),
-      (error: Error) => showNotice(`The question wasn't sent: ${(error as Error).message}`),
-    );
+    if (target) sendQuestion(target, question);
   },
   () => {
     askTarget = null;
@@ -208,6 +221,77 @@ function openAsk() {
 }
 
 askButton.addEventListener("click", () => (ask.isOpen ? ask.close() : openAsk()));
+
+/** How long "Copied" shows on a bar's button before the bar goes. */
+const COPIED_MS = 700;
+
+/** The bar next to a selection: ask the agent about it right there, or copy where it is or what it says. */
+function createSelectionBar(view: EditorView) {
+  const dom = element("div", "selection-bar");
+  // The buttons mustn't take the selection (or the focus) from the editor; the question box needs both.
+  dom.addEventListener("mousedown", (event) => {
+    if (!(event.target instanceof HTMLInputElement)) event.preventDefault();
+  });
+  const buttons = element("span", "selection-actions", dom);
+  const button = (label: string, title: string, onClick: (button: HTMLButtonElement) => void, className = "") => {
+    const node = element<HTMLButtonElement>("button", className, buttons);
+    node.type = "button";
+    node.textContent = label;
+    node.title = title;
+    node.addEventListener("click", () => onClick(node));
+    return node;
+  };
+  const selected = () => {
+    const { from, to } = view.state.selection.main;
+    return { from, to, text: view.state.doc.toString() };
+  };
+
+  let target: AskTarget | null = null;
+  const barAsk = new AskInput(
+    (question) => {
+      if (target) sendQuestion(target, question);
+    },
+    () => {
+      target = null;
+      view.focus();
+      hideSelectionBar(view);
+    },
+  );
+  dom.append(barAsk.element);
+
+  const copy = async (node: HTMLButtonElement, text: string) => {
+    if (!(await copyToClipboard(text))) {
+      showNotice("The text couldn't be copied.");
+      return;
+    }
+    node.textContent = "Copied";
+    setTimeout(() => {
+      if (dom.isConnected) hideSelectionBar(view);
+    }, COPIED_MS);
+  };
+
+  button(
+    "Ask agent",
+    "Ask the agent about the selection",
+    () => {
+      if (currentFile === null) return;
+      target = { file: currentFile, ...selected() };
+      buttons.hidden = true;
+      barAsk.open();
+    },
+    "primary",
+  );
+  button("Copy reference", "Copy the file and line numbers, like notes.txt#L12-20", (node) => {
+    if (currentFile === null) return;
+    const { text, from, to } = selected();
+    void copy(node, selectionReference(currentFile, text, from, to));
+  });
+  button("Copy text", "Copy the selected text", (node) => {
+    const { from, to } = view.state.selection.main;
+    void copy(node, view.state.sliceDoc(from, to));
+  });
+  return { dom };
+}
 
 function destroyEditor() {
   if (savedTimer) clearTimeout(savedTimer);
@@ -247,6 +331,7 @@ function build(state: AppDocumentState<TextDocument>) {
     readOnly: state.problem !== null,
     vim: vimOn,
     onAsk: openAsk,
+    selectionBar: createSelectionBar,
     onTyped() {
       if (savedTimer) clearTimeout(savedTimer);
       savedTimer = null;

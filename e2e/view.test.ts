@@ -289,9 +289,9 @@ for (const setup of browsers) {
     test("Ask agent with a bare cursor names its line", async () => {
       const { harness, page } = await session();
       await endOfFirstLine(page);
-      await page.locator("button", { hasText: "Ask agent" }).click();
-      await page.locator(".ask-input").fill("what does this do?");
-      await page.locator(".ask-input").press("Enter");
+      await page.locator(".topbar .ask-button").click();
+      await page.locator(".topbar .ask-input").fill("what does this do?");
+      await page.locator(".topbar .ask-input").press("Enter");
       expect(await until(() => harness.prompts().length === 1, 3000)).toBe(true);
       expect(harness.prompts()[0]).toBe("On line 1: what does this do?");
     }, 30_000);
@@ -309,12 +309,159 @@ for (const setup of browsers) {
       const { harness, page } = await session();
       await endOfFirstLine(page);
       await page.keyboard.press("Shift+Home");
-      await page.locator("button", { hasText: "Ask agent" }).click();
-      await page.locator(".ask-input").fill("what is this?");
-      await page.locator(".ask-input").press("Enter");
+      await page.locator(".topbar .ask-button").click();
+      await page.locator(".topbar .ask-input").fill("what is this?");
+      await page.locator(".topbar .ask-input").press("Enter");
       expect(await until(() => harness.prompts().length === 1, 3000)).toBe(true);
       expect(harness.prompts()[0]).toBe("what is this?");
       expect(await until(() => harness.selections().at(-1) === "Line 1:\nalpha line", 3000)).toBe(true);
+    }, 30_000);
+
+    /** Selects the first line with the keyboard, leaving the pointer alone. */
+    const selectFirstLine = async (page: Page) => {
+      await endOfFirstLine(page);
+      await page.keyboard.press("Shift+Home");
+    };
+
+    test("the selection bar shows once a keyboard selection has stayed, and goes when it is cleared", async () => {
+      const { page } = await session();
+      await selectFirstLine(page);
+      expect(await page.locator(".selection-bar").count()).toBe(0);
+      await page.locator(".selection-bar").waitFor({ timeout: 3000 });
+      await expect(page.locator(".selection-bar button").allTextContents()).resolves.toEqual(["Ask agent", "Copy reference", "Copy text"]);
+      await page.keyboard.press("End");
+      expect(await until(async () => (await page.locator(".selection-bar").count()) === 0, 3000)).toBe(true);
+    }, 30_000);
+
+    test("the selection bar shows after the mouse is released, not while it drags", async () => {
+      const { page } = await session();
+      const line = (await page.locator(".cm-line", { hasText: "beta line" }).boundingBox())!;
+      await page.mouse.move(line.x + 5, line.y + 5);
+      await page.mouse.down();
+      await page.mouse.move(line.x + 60, line.y + 5, { steps: 5 });
+      // Longer than the keyboard's wait: it is the held button that keeps the bar away.
+      await Bun.sleep(700);
+      expect(await page.locator(".selection-bar").count()).toBe(0);
+      await page.mouse.up();
+      await page.locator(".selection-bar").waitFor({ timeout: 1000 });
+    }, 30_000);
+
+    test("a pointer let go outside the editor still shows the bar", async () => {
+      const { page } = await session();
+      const line = (await page.locator(".cm-line", { hasText: "beta line" }).boundingBox())!;
+      await page.mouse.move(line.x + 5, line.y + 5);
+      await page.mouse.down();
+      await page.mouse.move(line.x + 60, line.y + 5, { steps: 5 });
+      await page.mouse.move(line.x + 60, 590, { steps: 5 });
+      await page.mouse.up();
+      await page.locator(".selection-bar").waitFor({ timeout: 1000 });
+    }, 30_000);
+
+    test("Escape hides the bar and only then", async () => {
+      const { page } = await session();
+      await selectFirstLine(page);
+      await page.locator(".selection-bar").waitFor({ timeout: 3000 });
+      await page.keyboard.press("Escape");
+      expect(await page.locator(".selection-bar").count()).toBe(0);
+      // The selection stays.
+      await expect(page.locator(".cursor").textContent()).resolves.toBe("Ln 1, Col 1");
+      expect(await page.evaluate(() => document.querySelectorAll(".cm-selectionBackground").length)).toBeGreaterThan(0);
+    }, 30_000);
+
+    test("Ask agent in the bar opens the question there; Enter sends it with the selection", async () => {
+      const { harness, page } = await session();
+      await selectFirstLine(page);
+      await page.locator(".selection-bar").waitFor({ timeout: 3000 });
+      await page.locator(".selection-bar button", { hasText: "Ask agent" }).click();
+      const input = page.locator(".selection-bar .ask-input");
+      await expect(input.evaluate((node) => node === document.activeElement)).resolves.toBe(true);
+      await input.fill("what is this?");
+      await input.press("Enter");
+      expect(await until(() => harness.prompts().length === 1, 3000)).toBe(true);
+      expect(harness.prompts()[0]).toBe("what is this?");
+      expect(await until(() => harness.selections().at(-1) === "Line 1:\nalpha line", 3000)).toBe(true);
+      expect(await page.locator(".selection-bar").count()).toBe(0);
+      await expect(page.evaluate(() => document.activeElement?.className.includes("cm-content"))).resolves.toBe(true);
+    }, 30_000);
+
+    test("Escape in the bar's question closes it and gives the editor its focus back", async () => {
+      const { harness, page } = await session();
+      await selectFirstLine(page);
+      await page.locator(".selection-bar").waitFor({ timeout: 3000 });
+      await page.locator(".selection-bar button", { hasText: "Ask agent" }).click();
+      await page.locator(".selection-bar .ask-input").press("Escape");
+      expect(await page.locator(".selection-bar").count()).toBe(0);
+      await expect(page.evaluate(() => document.activeElement?.className.includes("cm-content"))).resolves.toBe(true);
+      expect(harness.prompts()).toEqual([]);
+    }, 30_000);
+
+    test("the question typed in the bar survives the agent's edit", async () => {
+      const { harness, page } = await session();
+      await selectFirstLine(page);
+      await page.locator(".selection-bar").waitFor({ timeout: 3000 });
+      await page.locator(".selection-bar button", { hasText: "Ask agent" }).click();
+      await page.locator(".selection-bar .ask-input").fill("half a question");
+      await harness.agentApply({ op: "replace", find: "delta line", with: "xdelta line" });
+      expect(await until(async () => (await page.locator(".cm-content").innerText()).includes("xdelta"), 5000)).toBe(true);
+      await expect(page.locator(".selection-bar .ask-input").inputValue()).resolves.toBe("half a question");
+    }, 30_000);
+
+    /** Records what the page copies: through the async clipboard, or (with it gone, as in Mirador's frame) through a copy command. */
+    const captureCopies = (page: Page, how: "async" | "command") =>
+      page.evaluate((mode) => {
+        const copied: string[] = [];
+        (window as unknown as { copied: string[] }).copied = copied;
+        if (mode === "async") {
+          Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: async (text: string) => void copied.push(text) } });
+        } else {
+          Object.defineProperty(navigator, "clipboard", { configurable: true, value: undefined });
+          document.addEventListener("copy", () => copied.push((document.activeElement as HTMLTextAreaElement).value));
+        }
+      }, how);
+
+    for (const how of ["async", "command"] as const) {
+      test(`Copy reference and Copy text put the reference and the text on the clipboard (${how})`, async () => {
+        const { page } = await session(BASE, "docs/notes.txt");
+        await captureCopies(page, how);
+        await endOfFirstLine(page);
+        await page.keyboard.press("Shift+ArrowDown");
+        await page.keyboard.press("Shift+ArrowDown");
+        await page.locator(".selection-bar").waitFor({ timeout: 3000 });
+        await page.locator(".selection-bar button", { hasText: "Copy reference" }).click();
+        await expect(page.locator(".selection-bar button", { hasText: "Copied" }).count()).resolves.toBe(1);
+        expect(await until(async () => (await page.locator(".selection-bar").count()) === 0, 3000)).toBe(true);
+        expect(await page.evaluate(() => (window as unknown as { copied: string[] }).copied)).toEqual(["docs/notes.txt#L1-3"]);
+        // Back to the editor, where the selection is still there.
+        await expect(page.evaluate(() => document.activeElement?.className.includes("cm-content"))).resolves.toBe(true);
+        await page.keyboard.press("Shift+ArrowUp");
+        await page.keyboard.press("Shift+ArrowDown");
+        await page.locator(".selection-bar").waitFor({ timeout: 3000 });
+        await page.locator(".selection-bar button", { hasText: "Copy text" }).click();
+        expect(await until(async () => (await page.locator(".selection-bar").count()) === 0, 3000)).toBe(true);
+        expect(await page.evaluate(() => (window as unknown as { copied: string[] }).copied.at(-1))).toBe("\nbeta line\ngamma line");
+      }, 30_000);
+    }
+
+    test("a failed copy says so", async () => {
+      const { page } = await session();
+      await page.evaluate(() => {
+        Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: () => Promise.reject(new Error("no")) } });
+        document.execCommand = () => false;
+      });
+      await selectFirstLine(page);
+      await page.locator(".selection-bar").waitFor({ timeout: 3000 });
+      await page.locator(".selection-bar button", { hasText: "Copy text" }).click();
+      await page.locator(".banner", { hasText: "couldn't be copied" }).waitFor({ timeout: 3000 });
+      expect(await page.locator(".selection-bar").count()).toBe(1);
+    }, 30_000);
+
+    test("the bar stays when the agent edits elsewhere", async () => {
+      const { harness, page } = await session();
+      await selectFirstLine(page);
+      await page.locator(".selection-bar").waitFor({ timeout: 3000 });
+      await harness.agentApply({ op: "replace", find: "delta line", with: "delta line end" });
+      expect(await until(async () => (await page.locator(".cm-content").innerText()).includes("delta line end"), 5000)).toBe(true);
+      expect(await page.locator(".selection-bar").count()).toBe(1);
     }, 30_000);
 
     test("the recent strip shows Mirador's recent files, the open one first", async () => {

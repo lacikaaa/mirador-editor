@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import {
-  askPrompt, askRange, changedLineStarts, foldersAbove, isHiddenPath, parsePlaces, parseStringList, rememberPlace, selectionReport, treeOf,
+  askPrompt, askRange, changedLineStarts, foldersAbove, isHiddenPath, parsePlaces, parseStringList, rememberPlace, selectionReference, selectionReport, treeOf,
 } from "../core/workspace.ts";
 
 test("only .git and node_modules are hidden; dotfiles show", () => {
@@ -71,6 +71,17 @@ test("selectionReport names the lines and gives the text; a bare cursor is nothi
   // Ending at the start of a line doesn't take that line in; a lone line break is its line.
   expect(selectionReport(text, 4, 8)).toBe("Line 2:\ntwo\n");
   expect(selectionReport(text, 3, 4)).toBe("Line 1:\n\n");
+});
+
+test("selectionReference: file#L12 for one line, file#L12-20 for several, the same lines selectionReport names", () => {
+  expect(selectionReference("src/a.ts", text, 4, 7)).toBe("src/a.ts#L2");
+  expect(selectionReference("src/a.ts", text, 1, 10)).toBe("src/a.ts#L1-3");
+  // Reversed ends are the same selection.
+  expect(selectionReference("src/a.ts", text, 10, 1)).toBe("src/a.ts#L1-3");
+  // Ending at the start of a line doesn't take that line in, as in selectionReport.
+  expect(selectionReference("a.ts", text, 4, 8)).toBe("a.ts#L2");
+  expect(selectionReference("a.ts", text, 0, 8)).toBe("a.ts#L1-2");
+  expect(selectionReference("a.ts", text, 3, 4)).toBe("a.ts#L1");
 });
 
 test("askPrompt: the question alone with a selection (Mirador quotes it), the cursor's line without", () => {
