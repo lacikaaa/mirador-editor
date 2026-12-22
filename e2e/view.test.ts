@@ -366,6 +366,18 @@ for (const setup of browsers) {
       // The selection stays.
       await expect(page.locator(".cursor").textContent()).resolves.toBe("Ln 1, Col 1");
       expect(await page.evaluate(() => document.querySelectorAll(".cm-selectionBackground").length)).toBeGreaterThan(0);
+      // Once the bar is gone, Escape is the editor's again: in vim it leaves visual mode and collapses the selection.
+      await page.locator(".statusbar .vim").click();
+      await page.locator(".cm-line", { hasText: "beta line" }).click();
+      await page.keyboard.press("0");
+      await page.keyboard.press("v");
+      await page.keyboard.press("l");
+      await page.keyboard.press("l");
+      await page.locator(".selection-bar").waitFor({ timeout: 3000 });
+      await page.keyboard.press("Escape");
+      expect(await page.locator(".selection-bar").count()).toBe(0);
+      await page.keyboard.press("Escape");
+      expect(await until(async () => (await page.evaluate(() => document.querySelectorAll(".cm-selectionBackground").length)) === 0, 3000)).toBe(true);
     }, 30_000);
 
     test("Ask agent in the bar opens the question there; Enter sends it with the selection", async () => {
@@ -440,7 +452,8 @@ for (const setup of browsers) {
         await input.press("Enter");
         expect(await until(() => harness.prompts().length === 1, 3000)).toBe(true);
         expect(harness.prompts()[0]).toBe("what is this?");
-        expect(await until(() => harness.selections().at(-1) === "Lines 15\u201317:\nline 10\nline 11\nline 12", 3000)).toBe(true);
+        // At once, not after the 200 ms report timer: what Mirador quotes above the question is the moved selection.
+        expect(harness.selections().at(-1)).toBe("Lines 15\u201317:\nline 10\nline 11\nline 12");
       }, 30_000);
     }
 
@@ -465,20 +478,57 @@ for (const setup of browsers) {
       await page.locator(".selection-bar").waitFor({ timeout: 1000 });
     }, 30_000);
 
+    test("focus in the bar's question box goes back to the editor when the agent's edit removes the selection", async () => {
+      const { harness, page } = await session();
+      await selectFirstLine(page);
+      await page.locator(".selection-bar").waitFor({ timeout: 3000 });
+      await page.locator(".selection-bar button", { hasText: "Ask agent" }).click();
+      await page.locator(".selection-bar .ask-input").type("half");
+      await harness.agentApply({ op: "replace", find: "alpha line", with: "" });
+      expect(await until(async () => (await page.locator(".selection-bar").count()) === 0, 5000)).toBe(true);
+      await expect(page.evaluate(() => !!document.activeElement?.closest(".cm-content"))).resolves.toBe(true);
+    }, 30_000);
+
+    test("Ask agent opened right after Copy reference keeps the bar and the typed question past the Copied wait", async () => {
+      const { page } = await session();
+      await captureCopies(page, "async");
+      await selectFirstLine(page);
+      await page.locator(".selection-bar").waitFor({ timeout: 3000 });
+      await page.locator(".selection-bar button", { hasText: "Copy reference" }).click();
+      await page.locator(".selection-bar button", { hasText: "Ask agent" }).click();
+      await page.locator(".selection-bar .ask-input").type("still here");
+      await Bun.sleep(1200);
+      expect(await page.locator(".selection-bar").count()).toBe(1);
+      await expect(page.locator(".selection-bar .ask-input").inputValue()).resolves.toBe("still here");
+    }, 30_000);
+
+    test("the top bar's question box is empty again after Escape and Ask", async () => {
+      const { page } = await session();
+      await page.locator(".topbar .ask-button").click();
+      await page.locator(".topbar .ask-input").fill("half");
+      await page.locator(".topbar .ask-input").press("Escape");
+      await page.locator(".topbar .ask-button").click();
+      await expect(page.locator(".topbar .ask-input").inputValue()).resolves.toBe("");
+    }, 30_000);
+
     /** Records what the page copies: through the async clipboard, or (with it gone, as in Mirador's frame) through a copy command. */
-    const captureCopies = (page: Page, how: "async" | "command") =>
+    const captureCopies = (page: Page, how: "async" | "command" | "rejected") =>
       page.evaluate((mode) => {
         const copied: string[] = [];
         (window as unknown as { copied: string[] }).copied = copied;
         if (mode === "async") {
           Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: async (text: string) => void copied.push(text) } });
+        } else if (mode === "rejected") {
+          // Mirador's frame: the async clipboard is there but refuses, so the copy command is the way.
+          Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: () => Promise.reject(new Error("blocked")) } });
+          document.addEventListener("copy", () => copied.push((document.activeElement as HTMLTextAreaElement).value));
         } else {
           Object.defineProperty(navigator, "clipboard", { configurable: true, value: undefined });
           document.addEventListener("copy", () => copied.push((document.activeElement as HTMLTextAreaElement).value));
         }
       }, how);
 
-    for (const how of ["async", "command"] as const) {
+    for (const how of ["async", "command", "rejected"] as const) {
       test(`Copy reference and Copy text put the reference and the text on the clipboard (${how})`, async () => {
         const { page } = await session(BASE, "docs/notes.txt");
         await captureCopies(page, how);

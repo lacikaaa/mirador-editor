@@ -266,7 +266,8 @@ function createSelectionBar(view: EditorView) {
     }
     node.textContent = "Copied";
     setTimeout(() => {
-      if (dom.isConnected) hideSelectionBar(view);
+      // Not when the question box was opened in the meantime: it would go with the bar.
+      if (dom.isConnected && !barAsk.isOpen) hideSelectionBar(view);
     }, COPIED_MS);
   };
 
@@ -290,7 +291,21 @@ function createSelectionBar(view: EditorView) {
     const { from, to } = view.state.selection.main;
     void copy(node, view.state.sliceDoc(from, to));
   });
-  return { dom };
+  // The bar also goes when the agent's edit removes the selected text; focus in its question box would drop to the page,
+  // where keys (Ctrl/⌘+S too) reach nothing. CodeMirror takes the bar out of the page before `destroy`, so whether it
+  // had the focus is tracked here: losing it to nothing (relatedTarget null), as removal does, still counts as having it.
+  let focused = false;
+  dom.addEventListener("focusin", () => (focused = true));
+  dom.addEventListener("focusout", (event) => {
+    if (event.relatedTarget !== null) focused = false;
+  });
+  return {
+    dom,
+    destroy() {
+      const active = document.activeElement;
+      if (focused && (active === null || active === document.body)) view.focus();
+    },
+  };
 }
 
 function destroyEditor() {

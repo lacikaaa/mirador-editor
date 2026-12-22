@@ -37,6 +37,8 @@ export class AskInput {
   }
 
   close() {
+    // A question left half-typed doesn't come back on the next Ask, which may be about another file.
+    this.input.value = "";
     this.element.hidden = true;
     this.closed();
   }
