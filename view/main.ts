@@ -77,14 +77,8 @@ let selectTimer: ReturnType<typeof setTimeout> | null = null;
 let recentShown = "";
 const SELECT_AFTER_MS = 200;
 let places = parsePlaces(mirador.storage.getItem(PLACES_KEY));
-/** What a question to the agent is about, taken when its input opens. */
-interface AskTarget {
-  file: string;
-  text: string;
-  from: number;
-  to: number;
-}
-let askTarget: AskTarget | null = null;
+/** The file the top bar's open question is about. */
+let askFile: string | null = null;
 
 const tree = new FileTree({ mirador, onOpen: (path) => void openFile(path) });
 body.prepend(tree.element);
@@ -186,15 +180,22 @@ async function openFile(path: string) {
   }
 }
 
-/** Sends a question about `target`: both inputs (the top bar's and the selection bar's) end here. */
-function sendQuestion(target: AskTarget, question: string) {
+/**
+ * Sends a question about what is selected in `file`: both inputs (the top bar's and the selection bar's) end here. The
+ * selection is read now, not when the input opened: an agent edit landing while the question is typed moves its lines.
+ */
+function sendQuestion(file: string, question: string) {
+  if (!editor || currentFile !== file) return;
+  const { state } = editor.view;
+  const { from, to } = state.selection.main;
+  const text = state.doc.toString();
   flushNow();
   // Mirador quotes the selection it was last told of above the question, so it must be this one.
   if (selectTimer) clearTimeout(selectTimer);
   selectTimer = null;
-  reportedSelection = target.from === target.to ? null : selectionReport(target.text, target.from, target.to);
+  reportedSelection = from === to ? null : selectionReport(text, from, to);
   mirador.select(reportedSelection);
-  mirador.prompt(askPrompt(target.text, target.from, target.to, question)).then(
+  mirador.prompt(askPrompt(text, from, to, question)).then(
     () => showNotice(null),
     (error: Error) => showNotice(`The question wasn't sent: ${(error as Error).message}`),
   );
@@ -202,21 +203,20 @@ function sendQuestion(target: AskTarget, question: string) {
 
 const ask = new AskInput(
   (question) => {
-    const target = askTarget;
-    askTarget = null;
+    const file = askFile;
+    askFile = null;
     editor?.view.focus();
-    if (target) sendQuestion(target, question);
+    if (file !== null) sendQuestion(file, question);
   },
   () => {
-    askTarget = null;
+    askFile = null;
   },
 );
 topbar.insertBefore(ask.element, saveMark);
 
 function openAsk() {
   if (!editor || currentFile === null) return;
-  const { from, to } = editor.view.state.selection.main;
-  askTarget = { file: currentFile, text: editor.view.state.doc.toString(), from, to };
+  askFile = currentFile;
   ask.open();
 }
 
@@ -246,13 +246,13 @@ function createSelectionBar(view: EditorView) {
     return { from, to, text: view.state.doc.toString() };
   };
 
-  let target: AskTarget | null = null;
+  let askingAbout: string | null = null;
   const barAsk = new AskInput(
     (question) => {
-      if (target) sendQuestion(target, question);
+      if (askingAbout !== null) sendQuestion(askingAbout, question);
     },
     () => {
-      target = null;
+      askingAbout = null;
       view.focus();
       hideSelectionBar(view);
     },
@@ -275,7 +275,7 @@ function createSelectionBar(view: EditorView) {
     "Ask the agent about the selection",
     () => {
       if (currentFile === null) return;
-      target = { file: currentFile, ...selected() };
+      askingAbout = currentFile;
       buttons.hidden = true;
       barAsk.open();
     },

@@ -65,7 +65,10 @@ const timing = ViewPlugin.fromClass(
     }
 
     private down = (event: PointerEvent) => {
-      // A drag in the text or the gutters selects; the bar's own buttons and the scrollbars don't.
+      // A drag in the text or the gutters selects; the bar's own buttons and the scrollbars don't. Only the main button
+      // drags: after a right click the page often gets no pointerup (the context menu takes it), which would leave
+      // `dragging` set and keep the bar from keyboard selections.
+      if (event.button !== 0) return;
       if (event.target instanceof Element && event.target.closest(".cm-content, .cm-gutters")) {
         this.dragging = true;
         this.clear();
@@ -80,9 +83,8 @@ const timing = ViewPlugin.fromClass(
       this.later(0);
     };
 
-    private cancel = () => {
-      this.dragging = false;
-    };
+    // A touch selection can end in pointercancel instead of pointerup; it shows the bar just the same.
+    private cancel = () => this.up();
 
     private later(ms: number) {
       this.timer = setTimeout(() => {

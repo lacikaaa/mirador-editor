@@ -406,6 +406,65 @@ for (const setup of browsers) {
       await expect(page.locator(".selection-bar .ask-input").inputValue()).resolves.toBe("half a question");
     }, 30_000);
 
+    const NUMBERED = Array.from({ length: 20 }, (_, index) => `line ${index + 1}`).join("\n") + "\n";
+    /** Selects lines 10 to 12 of NUMBERED with the keyboard. */
+    const selectLines10to12 = async (page: Page) => {
+      await page.locator(".cm-line", { hasText: /^line 1$/ }).click();
+      for (let step = 0; step < 9; step++) await page.keyboard.press("ArrowDown");
+      await page.keyboard.press("Home");
+      await page.keyboard.press("Shift+ArrowDown");
+      await page.keyboard.press("Shift+ArrowDown");
+      await page.keyboard.press("Shift+End");
+    };
+    /** The agent puts five lines above the selection, which moves it to lines 15 to 17. */
+    const insertAbove = async (harness: Harness, page: Page) => {
+      await harness.agentApply({ op: "replace", find: "line 1\nline 2\n", with: "new a\nnew b\nnew c\nnew d\nnew e\nline 1\nline 2\n" });
+      expect(await until(async () => (await page.locator(".cm-content").innerText()).includes("new e"), 5000)).toBe(true);
+    };
+
+    for (const where of ["selection bar", "top bar"] as const) {
+      test(`a question asked from the ${where} is about the selection's current lines after the agent edited above it`, async () => {
+        const { harness, page } = await session(NUMBERED);
+        await selectLines10to12(page);
+        let input;
+        if (where === "selection bar") {
+          await page.locator(".selection-bar").waitFor({ timeout: 3000 });
+          await page.locator(".selection-bar button", { hasText: "Ask agent" }).click();
+          input = page.locator(".selection-bar .ask-input");
+        } else {
+          await page.locator(".topbar .ask-button").click();
+          input = page.locator(".topbar .ask-input");
+        }
+        await input.fill("what is this?");
+        await insertAbove(harness, page);
+        await input.press("Enter");
+        expect(await until(() => harness.prompts().length === 1, 3000)).toBe(true);
+        expect(harness.prompts()[0]).toBe("what is this?");
+        expect(await until(() => harness.selections().at(-1) === "Lines 15\u201317:\nline 10\nline 11\nline 12", 3000)).toBe(true);
+      }, 30_000);
+    }
+
+    test("a right-button press with no release does not keep the bar from a keyboard selection", async () => {
+      const { page } = await session();
+      await endOfFirstLine(page);
+      // After the click that places the cursor, whose release would clear a drag.
+      await page.locator(".cm-line", { hasText: "beta line" }).dispatchEvent("pointerdown", { button: 2, bubbles: true });
+      await page.keyboard.press("Shift+Home");
+      await page.locator(".selection-bar").waitFor({ timeout: 3000 });
+    }, 30_000);
+
+    test("a pointer drag that ends in pointercancel shows the bar", async () => {
+      const { page } = await session();
+      const line = (await page.locator(".cm-line", { hasText: "beta line" }).boundingBox())!;
+      await page.mouse.move(line.x + 5, line.y + 5);
+      await page.mouse.down();
+      await page.mouse.move(line.x + 60, line.y + 5, { steps: 5 });
+      await Bun.sleep(700);
+      expect(await page.locator(".selection-bar").count()).toBe(0);
+      await page.evaluate(() => document.dispatchEvent(new Event("pointercancel")));
+      await page.locator(".selection-bar").waitFor({ timeout: 1000 });
+    }, 30_000);
+
     /** Records what the page copies: through the async clipboard, or (with it gone, as in Mirador's frame) through a copy command. */
     const captureCopies = (page: Page, how: "async" | "command") =>
       page.evaluate((mode) => {
